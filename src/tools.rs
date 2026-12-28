@@ -211,7 +211,7 @@ impl Tools<'_> {
     }
 
     /// Returns how many were refused.
-    async fn add(&self, playlist: &str, name: &str, ids: &[String]) -> Result<usize> {
+    pub async fn add(&self, playlist: &str, name: &str, ids: &[String]) -> Result<usize> {
         let mut refused = 0;
         for batch in ids.chunks(self.on.batch(false)) {
             let bad = self.on.add(playlist, batch).await?;
@@ -224,7 +224,7 @@ impl Tools<'_> {
         Ok(refused)
     }
 
-    async fn remove(&self, playlist: &Playlist, ids: &[String]) -> Result<()> {
+    pub async fn remove(&self, playlist: &Playlist, ids: &[String]) -> Result<()> {
         for batch in ids.chunks(self.on.batch(playlist.liked)) {
             let change = if playlist.liked {
                 self.on.unlike(batch).await?;

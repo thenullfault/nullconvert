@@ -192,6 +192,15 @@ fn suspicious(known: usize, gone: usize) -> bool {
     known > 0 && (gone == known || (known >= 10 && gone * 2 > known))
 }
 
+const OWN_FILE: &str = "file:";
+
+/// The user's own files have no id, but have to be told apart.
+fn name_own_files(tracks: &mut [Track]) {
+    for track in tracks.iter_mut().filter(|t| t.id.is_empty()) {
+        track.id = format!("{OWN_FILE}{}", track.label());
+    }
+}
+
 fn ids(tracks: &[Track]) -> Vec<String> {
     tracks.iter().map(|t| t.id.clone()).collect()
 }
@@ -237,8 +246,10 @@ pub struct Sync<'a> {
 impl Sync<'_> {
     /// Make both sides match and update what is known about them.
     pub async fn run(&self, pair: &mut Pair) -> Result<Plan> {
-        let a = self.from.tracks(&pair.from.playlist()).await?;
-        let b = self.to.tracks(&pair.to.playlist()).await?;
+        let mut a = self.from.tracks(&pair.from.playlist()).await?;
+        let mut b = self.to.tracks(&pair.to.playlist()).await?;
+        name_own_files(&mut a.tracks);
+        name_own_files(&mut b.tracks);
         let (a_ids, b_ids) = (ids(&a.tracks), ids(&b.tracks));
 
         if !self.force {
@@ -272,6 +283,9 @@ impl Sync<'_> {
             &Now { ids: &b_ids, matches: &to_a, doubtful: b.skipped > pair.skipped.1 },
             pair.both,
         );
+        // Apps can't remove those.
+        plan.remove_from.retain(|id| !id.starts_with(OWN_FILE));
+        plan.remove_to.retain(|id| !id.starts_with(OWN_FILE));
         for (provider, side, now, more, less) in [
             (self.from, &pair.from, a_ids.len(), plan.add_from.len(), plan.remove_from.len()),
             (self.to, &pair.to, b_ids.len(), plan.add_to.len(), plan.remove_to.len()),
@@ -419,6 +433,25 @@ mod tests {
             &Now { ids: &to, matches: &pairs(&to, "a"), doubtful },
             both,
         )
+    }
+
+    #[test]
+    fn own_files_are_told_apart() {
+        let song = |title: &str| Track { title: title.into(), ..Track::default() };
+        let mut tracks = [song("A"), song("B"), Track { id: "1".into(), ..song("C") }];
+        name_own_files(&mut tracks);
+        assert_eq!(ids(&tracks), ["file:A", "file:B", "1"]);
+        // A pair saved before they had names leads to no removal.
+        let (now, there) = (["file:A".to_string()], ["9".to_string()]);
+        let matches = HashMap::from([("file:A".to_string(), "9".to_string())]);
+        let none = HashMap::new();
+        let plan = plan(
+            &[(String::new(), "9".into())],
+            &Now { ids: &now, matches: &matches, doubtful: false },
+            &Now { ids: &there, matches: &none, doubtful: false },
+            false,
+        );
+        assert!(plan.is_empty());
     }
 
     #[test]

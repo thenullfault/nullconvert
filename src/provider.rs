@@ -2,6 +2,7 @@ use anyhow::{Result, bail};
 use async_trait::async_trait;
 
 use crate::model::{Item, Kind, Playlist, Service, Track};
+use crate::podcasts::Show;
 
 pub struct Tracks {
     pub tracks: Vec<Track>,
@@ -82,6 +83,11 @@ pub trait Provider: Send + Sync {
     }
     async fn unlike(&self, _ids: &[String]) -> Result<()> {
         self.cannot("unlike songs")
+    }
+
+    /// Podcasts the user follows.
+    async fn shows(&self) -> Result<Vec<Show>> {
+        self.cannot("see podcasts")
     }
 
     /// Saved albums or followed artists, newest first where the service knows.

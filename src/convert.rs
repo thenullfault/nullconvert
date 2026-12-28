@@ -22,6 +22,8 @@ pub enum Outcome {
     /// Candidates worth asking about, best first.
     Unsure(Vec<Track>),
     Missing,
+    /// The user wants this one left out.
+    Skip,
 }
 
 impl Outcome {
@@ -55,6 +57,9 @@ pub async fn find_all(
 
 async fn find(track: &Track, from: &dyn Provider, to: &dyn Provider, store: &Store) -> Result<Outcome> {
     if let Some(known) = store.cached(from.service(), &track.id, to.service()) {
+        if known.id.is_empty() {
+            return Ok(Outcome::Skip);
+        }
         return Ok(if known.exact { Outcome::Exact(known.id) } else { Outcome::Close(known.id) });
     }
     let outcome = search(track, to).await?;

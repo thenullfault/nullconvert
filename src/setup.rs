@@ -5,6 +5,7 @@ use inquire::{Password, PasswordDisplayMode, Text, validator::Validation};
 
 use crate::apple::{self, Apple};
 use crate::deezer::Deezer;
+use crate::listenbrainz::{self, ListenBrainz};
 use crate::model::Service;
 use crate::net::Stop;
 use crate::provider::Provider;
@@ -36,7 +37,7 @@ fn env(name: &str) -> Option<String> {
 }
 
 /// Debug builds can be pointed at a stand-in server.
-fn override_host(name: &str, default: String) -> String {
+pub fn override_host(name: &str, default: String) -> String {
     if cfg!(debug_assertions) { env(name).unwrap_or(default) } else { default }
 }
 
@@ -62,6 +63,16 @@ async fn open_youtube(cookie: &str) -> Result<Youtube> {
     if site.is_empty() { Youtube::connect(cookie).await } else { Youtube::connect_to(cookie, &site).await }
 }
 
+async fn open_listenbrainz(token: &str) -> Result<ListenBrainz> {
+    let real = listenbrainz::Hosts::default();
+    let hosts = listenbrainz::Hosts {
+        api: override_host("NULLCONVERT_TEST_LISTENBRAINZ", real.api),
+        labs: override_host("NULLCONVERT_TEST_LABS", real.labs),
+        musicbrainz: override_host("NULLCONVERT_TEST_MUSICBRAINZ", real.musicbrainz),
+    };
+    ListenBrainz::connect(hosts, token).await
+}
+
 async fn open_apple(login: AppleLogin) -> Result<Apple> {
     Apple::connect(login, &override_host("NULLCONVERT_TEST_APPLE", apple::API.into())).await
 }
@@ -73,7 +84,7 @@ async fn open_deezer(arl: &str) -> Result<Deezer> {
 
 /// Use the saved login, if there is one. Quiet, as the full-screen mode uses it too.
 pub async fn try_saved(service: Service, store: &Store) -> Result<Option<Box<dyn Provider + '_>>> {
-    let saved = store.credentials();
+    let saved = store.credentials()?;
     Ok(match service {
         Service::File => None,
         Service::Spotify => match (saved.spotify_client_id, saved.spotify) {
@@ -95,6 +106,10 @@ pub async fn try_saved(service: Service, store: &Store) -> Result<Option<Box<dyn
             Some(cookie) => Some(Box::new(open_youtube(&youtube::read_cookie(&cookie).unwrap_or(cookie)).await?)),
             None => None,
         },
+        Service::Listenbrainz => match env("NULLCONVERT_LISTENBRAINZ_TOKEN").or(saved.listenbrainz) {
+            Some(token) => Some(Box::new(open_listenbrainz(token.trim()).await?)),
+            None => None,
+        },
         Service::Apple => match saved.apple {
             Some(login) => Some(Box::new(open_apple(login).await?)),
             None => None,
@@ -109,6 +124,7 @@ pub async fn login(service: Service, store: &Store) -> Result<Box<dyn Provider +
         Service::Tidal => login_tidal(store).await,
         Service::Youtube => login_youtube(store).await,
         Service::Apple => login_apple(store).await,
+        Service::Listenbrainz => login_listenbrainz(store).await,
         Service::File => bail!("files need no login"),
     }
 }
@@ -141,7 +157,7 @@ fn plain(text: &str) -> bool {
 }
 
 async fn login_tidal(store: &Store) -> Result<Box<dyn Provider + '_>> {
-    let client_id = match env("NULLCONVERT_TIDAL_CLIENT_ID").or(store.credentials().tidal_client_id) {
+    let client_id = match env("NULLCONVERT_TIDAL_CLIENT_ID").or(store.credentials()?.tidal_client_id) {
         Some(id) => id.trim().to_string(),
         None => {
             steps(
@@ -206,6 +222,41 @@ async fn login_youtube(store: &Store) -> Result<Box<dyn Provider + '_>> {
     }
 }
 
+async fn login_listenbrainz(store: &Store) -> Result<Box<dyn Provider + '_>> {
+    steps(
+        "Connect ListenBrainz (once)",
+        &[
+            format!("Log in at {}", bold("https://listenbrainz.org/settings/")),
+            format!("Copy your {}", bold("user token")),
+        ],
+    );
+    loop {
+        let input = Password::new("User token:")
+            .without_confirmation()
+            .with_display_mode(PasswordDisplayMode::Masked)
+            .with_validator(|v: &str| {
+                Ok(if listenbrainz::is_id(v.trim()) {
+                    Validation::Valid
+                } else {
+                    Validation::Invalid("That doesn't look right: it's 36 characters, with dashes".into())
+                })
+            })
+            .prompt()?;
+        let token = input.trim().to_string();
+        let live = Live::spinner(&format!("Connecting to {}", brand(Service::Listenbrainz)));
+        let result = open_listenbrainz(&token).await;
+        drop(live);
+        match result {
+            Ok(provider) => {
+                store.edit_credentials(|c| c.listenbrainz = Some(token))?;
+                return Ok(Box::new(provider));
+            }
+            Err(e) if matches!(e.downcast_ref(), Some(Stop::Auth(_))) => ui::warn(&format!("{e}. Try copying it again")),
+            Err(e) => return Err(e),
+        }
+    }
+}
+
 async fn login_apple(store: &Store) -> Result<Box<dyn Provider + '_>> {
     steps(
         "Connect Apple Music (once)",
@@ -234,7 +285,7 @@ async fn login_apple(store: &Store) -> Result<Box<dyn Provider + '_>> {
 }
 
 async fn login_spotify(store: &Store) -> Result<Box<dyn Provider + '_>> {
-    let client_id = match env("NULLCONVERT_SPOTIFY_CLIENT_ID").or(store.credentials().spotify_client_id) {
+    let client_id = match env("NULLCONVERT_SPOTIFY_CLIENT_ID").or(store.credentials()?.spotify_client_id) {
         Some(id) => id,
         None => {
             steps(

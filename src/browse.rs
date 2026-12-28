@@ -283,7 +283,7 @@ impl<'s> Browser<'s> {
             KeyCode::Esc => return Next::Quit,
             KeyCode::Tab => self.turn(1),
             KeyCode::BackTab => self.turn(-1),
-            KeyCode::Char(c @ '1'..='5') => self.turn(c as isize - '1' as isize - self.current as isize),
+            KeyCode::Char(c @ '1'..='6') => self.turn(c as isize - '1' as isize - self.current as isize),
             KeyCode::Right => self.in_tracks = self.highlighted().is_some(),
             KeyCode::Left => self.in_tracks = false,
             KeyCode::Up | KeyCode::Char('k') => self.step(-1),

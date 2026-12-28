@@ -1,9 +1,9 @@
 [package]
 name = "nullconvert"
-version = "0.5.1"
+version = "0.6.0"
 edition = "2024"
 rust-version = "1.89"
-description = "Move your music between Spotify, Deezer, YouTube Music, Tidal and Apple Music"
+description = "Move your music between Spotify, Deezer, YouTube Music, Tidal, Apple Music and ListenBrainz"
 license = "MIT"
 repository = "https://github.com/thenullfault/nullconvert"
 readme = "README.md"
@@ -15,6 +15,7 @@ anyhow = "1"
 async-trait = "0.1"
 base64 = "0.22"
 clap = { version = "4", features = ["derive", "env"] }
+clap_complete = "4"
 console = "0.16"
 csv = "1"
 directories = "6"
@@ -33,6 +34,9 @@ sha2 = "0.10"
 strsim = "0.11"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "io-util", "time", "signal", "sync"] }
 unicode-normalization = "0.1"
+
+[target.'cfg(windows)'.dependencies]
+keyring = { version = "3.6", default-features = false, features = ["windows-native"] }
 
 [dev-dependencies]
 wiremock = "0.6"

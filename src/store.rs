@@ -13,6 +13,7 @@ use crate::history::{History, private_dir};
 use crate::model::Service;
 use crate::net::unix;
 use crate::sync::Pair;
+use crate::vault::Vault;
 
 #[derive(Default, Clone, Serialize, Deserialize)]
 #[serde(default)]
@@ -25,6 +26,7 @@ pub struct Credentials {
     /// The cookie header of a signed-in browser.
     pub youtube_cookie: Option<String>,
     pub apple: Option<AppleLogin>,
+    pub listenbrainz: Option<String>,
 }
 
 impl Credentials {
@@ -59,13 +61,16 @@ pub struct Token {
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Match {
+    /// Empty when the user wants this song left out.
     pub id: String,
     pub exact: bool,
 }
 
 pub struct Store {
     dir: PathBuf,
-    credentials: Mutex<Credentials>,
+    /// Read when first needed: opening them can mean asking the system for the key.
+    credentials: Mutex<Option<Credentials>>,
+    vault: Mutex<Vault>,
     matches: Mutex<HashMap<String, Match>>,
     links: Mutex<HashMap<String, Vec<String>>>,
     syncs: Mutex<Vec<Pair>>,
@@ -74,17 +79,26 @@ pub struct Store {
 
 impl Store {
     pub fn open() -> Result<Self> {
-        let dir = match std::env::var_os("NULLCONVERT_HOME") {
-            Some(dir) => PathBuf::from(dir),
-            None => directories::ProjectDirs::from("", "", "nullconvert")
-                .context("could not find your home folder")?
-                .data_local_dir()
-                .to_path_buf(),
+        // A folder of one's own choice may travel between computers, so it has to work by itself.
+        let (dir, key) = match std::env::var_os("NULLCONVERT_HOME") {
+            Some(dir) => (PathBuf::from(dir), crate::setup::override_host("NULLCONVERT_TEST_KEY", String::new())),
+            None => (
+                directories::ProjectDirs::from("", "", "nullconvert")
+                    .context("could not find your home folder")?
+                    .data_local_dir()
+                    .to_path_buf(),
+                "logins".to_string(),
+            ),
         };
-        Self::at(dir)
+        Self::with_key(dir, Some(key).filter(|k| !k.is_empty()))
     }
 
+    #[cfg(test)]
     pub fn at(dir: PathBuf) -> Result<Self> {
+        Self::with_key(dir, None)
+    }
+
+    fn with_key(dir: PathBuf, key: Option<String>) -> Result<Self> {
         private_dir(&dir).with_context(|| format!("could not create {}", dir.display()))?;
         let syncs = dir.join("syncs.json");
         Ok(Store {
@@ -93,7 +107,8 @@ impl Store {
                 Ok(bytes) => serde_json::from_slice(&bytes).with_context(|| format!("{} is damaged", syncs.display()))?,
                 Err(_) => Vec::new(),
             }),
-            credentials: Mutex::new(load(&dir.join("credentials.json"))),
+            credentials: Mutex::default(),
+            vault: Mutex::new(Vault::new(key)),
             matches: Mutex::new(load(&dir.join("matches.json"))),
             links: Mutex::new(load(&dir.join("links.json"))),
             history: History::new(dir.join("history"), unix()),
@@ -105,14 +120,46 @@ impl Store {
         &self.dir
     }
 
-    pub fn credentials(&self) -> Credentials {
-        self.credentials.lock().unwrap().clone()
+    pub fn credentials(&self) -> Result<Credentials> {
+        let mut known = self.credentials.lock().unwrap();
+        Ok(self.unlocked(&mut known)?.clone())
+    }
+
+    /// The logins, read from disk the first time. Files of older versions get encrypted.
+    fn unlocked<'c>(&self, known: &'c mut Option<Credentials>) -> Result<&'c mut Credentials> {
+        if known.is_none() {
+            let path = self.dir.join("credentials.json");
+            let read = match fs::read(&path) {
+                Ok(bytes) => {
+                    let opened = self.vault.lock().unwrap().open(&bytes)?;
+                    if opened.text.is_none() {
+                        crate::ui::warn("Your saved logins can't be read any more, so you have to sign in again");
+                    }
+                    let read = opened.text.and_then(|t| serde_json::from_slice(&t).ok()).unwrap_or_default();
+                    if !opened.sealed {
+                        self.save_credentials(&read)?;
+                    }
+                    read
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Credentials::default(),
+                Err(e) => return Err(e).with_context(|| format!("could not read {}", path.display())),
+            };
+            *known = Some(read);
+        }
+        Ok(known.as_mut().expect("filled above"))
+    }
+
+    fn save_credentials(&self, credentials: &Credentials) -> Result<()> {
+        let plain = serde_json::to_vec(credentials)?;
+        let sealed = self.vault.lock().unwrap().seal(&plain)?;
+        write(&self.dir.join("credentials.json"), sealed.as_deref().unwrap_or(&plain))
     }
 
     pub fn edit_credentials(&self, edit: impl FnOnce(&mut Credentials)) -> Result<()> {
-        let mut c = self.credentials.lock().unwrap();
-        edit(&mut c);
-        save(&self.dir.join("credentials.json"), &*c)
+        let mut known = self.credentials.lock().unwrap();
+        let credentials = self.unlocked(&mut known)?;
+        edit(credentials);
+        self.save_credentials(credentials)
     }
 
     pub fn cached(&self, from: Service, id: &str, to: Service) -> Option<Match> {
@@ -175,9 +222,13 @@ fn load<T: DeserializeOwned + Default>(path: &Path) -> T {
         .unwrap_or_default()
 }
 
+fn save(path: &Path, value: &impl Serialize) -> Result<()> {
+    write(path, &serde_json::to_vec(value)?)
+}
+
 /// Write to a temporary file and swap it in, so a crash can't leave half a file.
 /// Readable by the owner only.
-fn save(path: &Path, value: &impl Serialize) -> Result<()> {
+fn write(path: &Path, bytes: &[u8]) -> Result<()> {
     let tmp = path.with_extension("tmp");
     let write = || -> Result<()> {
         let mut options = fs::OpenOptions::new();
@@ -185,7 +236,7 @@ fn save(path: &Path, value: &impl Serialize) -> Result<()> {
         #[cfg(unix)]
         std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
         let mut file = options.open(&tmp)?;
-        file.write_all(&serde_json::to_vec(value)?)?;
+        file.write_all(bytes)?;
         file.sync_all()?;
         fs::rename(&tmp, path)?;
         Ok(())

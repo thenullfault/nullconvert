@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 use crate::model::{Item, Kind, Playlist, Service, Track, clean, clean_isrc};
 use crate::net::{Gate, Stop, client, send};
 use crate::oauth::{OAuth, Session};
+use crate::podcasts::Show;
 use crate::provider::{Provider, Tracks};
 use crate::store::{Store, Token};
 
@@ -400,6 +401,12 @@ impl Provider for Spotify<'_> {
         Ok(response.status().is_success())
     }
 
+    async fn shows(&self) -> Result<Vec<Show>> {
+        let list = self.all("/me/shows", 50, None).await?;
+        let show = |e: &Value| Show { name: string(&e["show"]["name"]), publisher: string(&e["show"]["publisher"]) };
+        Ok(list.iter().map(show).filter(|s| !s.name.is_empty()).collect())
+    }
+
     async fn library(&self, kind: Kind) -> Result<Vec<Item>> {
         if kind == Kind::Album {
             let list = self.all("/me/albums", 50, None).await?;
@@ -513,6 +520,6 @@ mod server_tests {
         let store = Store::at(dir).unwrap();
         let spotify = Spotify::connect(hosts(), "client".into(), token, &store).await.unwrap();
         assert_eq!(spotify.account(), "Me");
-        assert_eq!(store.credentials().spotify.unwrap().refresh, "after-second");
+        assert_eq!(store.credentials().unwrap().spotify.unwrap().refresh, "after-second");
     }
 }

@@ -3,12 +3,16 @@ mod browse;
 mod convert;
 mod deezer;
 mod files;
+mod fix;
 mod history;
 mod job;
+mod listenbrainz;
 mod matcher;
 mod model;
 mod net;
+mod notify;
 mod oauth;
+mod podcasts;
 mod provider;
 mod schedule;
 mod setup;
@@ -18,6 +22,8 @@ mod sync;
 mod tidal;
 mod tools;
 mod ui;
+mod update;
+mod vault;
 mod youtube;
 
 use std::collections::{HashMap, HashSet};
@@ -27,12 +33,13 @@ use std::process::ExitCode;
 use std::time::Instant;
 
 use anyhow::{Result, bail};
-use clap::{Args, Parser, Subcommand};
+use clap::{Args, CommandFactory, Parser, Subcommand};
 use inquire::{Confirm, CustomType, InquireError, MultiSelect, Select, Text, validator::MinLengthValidator};
 
 use browse::{Action, Browser, What};
 use convert::Target;
-use files::{Files, Format};
+use files::{Backup, Files, Format};
+use fix::Fix;
 use history::count;
 use job::{Job, Report, library_name};
 use model::{Kind, Playlist, Service};
@@ -43,7 +50,7 @@ use sync::{Pair, Sync, pair_up};
 use tools::{By, Split, Tools};
 use ui::{Live, bold, brand, dim};
 
-/// Move your music between Spotify, Deezer, YouTube Music, Tidal and Apple Music.
+/// Move your music between Spotify, Deezer, YouTube Music, Tidal, Apple Music and ListenBrainz.
 ///
 /// Just run `nullconvert spotify deezer` and pick your playlists. Run the same
 /// thing again later and only new tracks are added.
@@ -107,6 +114,12 @@ struct Selection {
     everything: bool,
 }
 
+impl Selection {
+    fn is_empty(&self) -> bool {
+        self.playlists.is_empty() && ![self.all, self.liked, self.albums, self.artists, self.everything].contains(&true)
+    }
+}
+
 /// How to write it.
 #[derive(Args)]
 struct Options {
@@ -150,6 +163,46 @@ enum Command {
         files: Vec<PathBuf>,
         #[command(flatten)]
         options: Options,
+    },
+    /// Save your whole library in one file
+    Backup {
+        from: Service,
+        /// The file to make
+        #[arg(short, long)]
+        output: Option<PathBuf>,
+    },
+    /// Put a backup back, on any service
+    Restore {
+        file: PathBuf,
+        to: Service,
+        /// Everything in the backup is restored, unless you say what
+        #[command(flatten)]
+        selection: Selection,
+        #[command(flatten)]
+        options: Options,
+    },
+    /// Save the podcasts you follow as a file for other podcast apps
+    Podcasts {
+        from: Service,
+        /// The OPML file to make
+        #[arg(short, long, default_value = "podcasts.opml")]
+        output: PathBuf,
+    },
+    /// Correct a song that was converted to the wrong one
+    Fix {
+        from: Service,
+        to: Service,
+        /// Link or name of the playlist, on the service it came from
+        playlist: Option<String>,
+        /// Your liked songs
+        #[arg(short, long, conflicts_with = "playlist")]
+        liked: bool,
+        /// Link or title of the song that's wrong
+        #[arg(short, long)]
+        song: Option<String>,
+        /// Link to the right one, or "none" to always leave the song out
+        #[arg(short, long)]
+        with: Option<String>,
     },
     /// Look through your playlists full-screen
     #[command(visible_alias = "ui")]
@@ -222,6 +275,14 @@ enum Command {
     Login { service: Service },
     /// Forget a saved login
     Logout { service: Service },
+    /// Get the newest version of nullconvert
+    Update {
+        /// Only say whether there is one
+        #[arg(short, long)]
+        check: bool,
+    },
+    /// Print what your shell needs to complete commands with tab
+    Completions { shell: clap_complete::Shell },
 }
 
 /// The playlists to work on.
@@ -270,6 +331,9 @@ enum SyncAction {
         /// Go ahead even when most songs of a playlist disappeared
         #[arg(short, long)]
         force: bool,
+        /// Show a notification when something changed or went wrong
+        #[arg(short, long)]
+        notify: bool,
         #[arg(long, hide = true)]
         unattended: bool,
     },
@@ -285,6 +349,9 @@ enum SyncAction {
         /// How often
         #[arg(value_enum)]
         every: Every,
+        /// Show a notification when something changed or went wrong
+        #[arg(short, long)]
+        notify: bool,
     },
 }
 
@@ -305,7 +372,12 @@ enum Every {
 #[tokio::main]
 async fn main() -> ExitCode {
     let cli = Cli::parse();
+    if let Some(Command::Completions { shell }) = cli.command {
+        clap_complete::generate(shell, &mut Cli::command(), "nullconvert", &mut std::io::stdout());
+        return ExitCode::SUCCESS;
+    }
     ui::init(cli.no_animation);
+    update::tidy();
     let store = match Store::open() {
         Ok(store) => store,
         Err(e) => {
@@ -365,6 +437,7 @@ async fn run(cli: Cli, store: &Store) -> Result<bool> {
                 Service::Youtube => c.youtube_cookie = None,
                 Service::Tidal => c.tidal = None,
                 Service::Apple => c.apple = None,
+                Service::Listenbrainz => c.listenbrainz = None,
                 Service::File => {}
             })?;
             ui::done(&format!("Forgot your {} login", brand(service)));
@@ -381,6 +454,47 @@ async fn run(cli: Cli, store: &Store) -> Result<bool> {
             let everything = Selection { all: true, ..Selection::default() };
             return transfer(&source, &[target.as_ref()], &everything, &options, store).await;
         }
+        Some(Command::Backup { from, output }) => return backup(from, output, store).await,
+        Some(Command::Restore { file, to, mut selection, options }) => {
+            let (source, service, made) = Files::restore(&file)?;
+            ui::logo(service.color(), to.color());
+            ui::note(&format!("A backup of {service}, made {}", ago(made).to_lowercase()));
+            let target = connect(to, store).await?;
+            if selection.is_empty() {
+                selection.everything = true;
+            }
+            return transfer(&source, &[target.as_ref()], &selection, &options, store).await;
+        }
+        Some(Command::Fix { from, to, playlist, liked, song, with }) => {
+            if from == to {
+                bail!("{from} to {to} is the same place");
+            }
+            let source = connect(from, store).await?;
+            let target = connect(to, store).await?;
+            let mine = source.playlists().await?;
+            let playlist = match playlist {
+                _ if liked => Playlist::liked(),
+                Some(wanted) => match source.playlist_at(&wanted).await? {
+                    Some(playlist) => playlist,
+                    None => by_name(&wanted, &mine)?,
+                },
+                None if ui::interactive() => {
+                    let mut rows = vec![Thing::Playlist(Playlist::liked())];
+                    rows.extend(mine.into_iter().map(Thing::Playlist));
+                    match Select::new("Which playlist is it in?", rows).with_page_size(12).prompt()? {
+                        Thing::Playlist(playlist) => playlist,
+                        Thing::Library(_) => unreachable!("only playlists listed"),
+                    }
+                }
+                None => bail!("say which playlist it's in"),
+            };
+            let fix = Fix { from: source.as_ref(), to: target.as_ref(), store };
+            fix.run(&playlist, song.as_deref(), with.as_deref()).await?;
+            return Ok(true);
+        }
+        Some(Command::Podcasts { from, output }) => return podcasts(from, &output, store).await,
+        Some(Command::Update { check }) => return update::run(check).await,
+        Some(Command::Completions { .. }) => unreachable!("handled at the start"),
         Some(Command::Browse) => return browse(store).await,
         Some(Command::Merge { which, into, public }) => return tidy(which, Tool::Merge(into), true, public, store).await,
         Some(Command::Split { which, size, parts }) => {
@@ -551,6 +665,91 @@ async fn export(from: Service, selection: &Selection, format: Format, output: &s
     export_all(source.as_ref(), &chosen, format, output).await
 }
 
+async fn podcasts(from: Service, output: &std::path::Path, store: &Store) -> Result<bool> {
+    let source = connect(from, store).await?;
+    if output.exists() {
+        bail!("{} exists already", output.display());
+    }
+    let shows = source.shows().await?;
+    if shows.is_empty() {
+        ui::note("You don't follow any podcasts there");
+        return Ok(true);
+    }
+    let directory = podcasts::Directory::new(&setup::override_host("NULLCONVERT_TEST_ITUNES", podcasts::DIRECTORY.into()))?;
+    let (mut found, mut lost) = (Vec::new(), Vec::new());
+    let total = shows.len();
+    for (i, show) in shows.into_iter().enumerate() {
+        let live = Live::spinner(&format!("Looking up {} {}", bold(&show.name), dim(&format!("{}/{total}", i + 1))));
+        let feed = directory.feed(&show).await?;
+        drop(live);
+        match feed {
+            Some(feed) => {
+                ui::done(&show.name);
+                found.push((show, feed));
+            }
+            None => lost.push(show),
+        }
+    }
+    for show in &lost {
+        ui::warn(&format!("{}  {}", show.name, dim("not in the public directory; it may only exist there")));
+    }
+    if found.is_empty() {
+        bail!("none of your podcasts could be found elsewhere");
+    }
+    podcasts::write(output, &found)?;
+    println!();
+    ui::done(&format!("{} saved in {}", count(found.len(), "podcast"), bold(&output.display().to_string())));
+    ui::note("Open that file in another podcast app to follow them there");
+    Ok(true)
+}
+
+async fn backup(from: Service, output: Option<PathBuf>, store: &Store) -> Result<bool> {
+    ui::logo(from.color(), Service::File.color());
+    let source = connect(from, store).await?;
+    let path = output.unwrap_or_else(|| format!("{}-backup-{}.json", from.slug(), net::unix()).into());
+    if path.exists() {
+        bail!("{} exists already", path.display());
+    }
+    println!();
+    let mut backup = Backup::new(from, net::unix());
+    let mut playlists = vec![Playlist::liked()];
+    playlists.extend(source.playlists().await?);
+    let mut unread = 0;
+    for playlist in &playlists {
+        let live = Live::spinner(&format!("Reading {}", bold(&playlist.name)));
+        let read = source.tracks(playlist).await;
+        drop(live);
+        match read {
+            Ok(read) => {
+                backup.put(playlist, &read.tracks);
+                ui::done(&format!("{}  {}", bold(&playlist.name), count(read.tracks.len(), "track")));
+            }
+            Err(e) if e.is::<Stop>() => return Err(e),
+            Err(e) => {
+                unread += 1;
+                ui::fail(&format!("{}: {e:#}", bold(&playlist.name)));
+            }
+        }
+    }
+    for (kind, what) in [(Kind::Album, "album"), (Kind::Artist, "artist")] {
+        if source.has(kind) {
+            let live = Live::spinner(&format!("Reading {}", bold(library_name(kind))));
+            let items = source.library(kind).await?;
+            drop(live);
+            ui::done(&format!("{}  {}", bold(library_name(kind)), count(items.len(), what)));
+            backup.put_items(kind, items);
+        }
+    }
+    backup.write(&path)?;
+    println!();
+    if unread > 0 {
+        ui::warn(&format!("{} could not be read and is not in the backup", count(unread, "playlist")));
+    }
+    ui::done(&format!("Saved in {}", bold(&path.display().to_string())));
+    ui::note("Put it back with `nullconvert restore`, on this service or another one");
+    Ok(unread == 0)
+}
+
 async fn export_all(source: &dyn Provider, chosen: &[Thing], format: Format, output: &std::path::Path) -> Result<bool> {
     println!();
     for thing in chosen {
@@ -614,7 +813,7 @@ async fn undo(yes: bool, store: &Store) -> Result<bool> {
 }
 
 async fn sync(action: Option<SyncAction>, store: &Store) -> Result<bool> {
-    let action = action.unwrap_or(SyncAction::Run { dry_run: false, force: false, unattended: false });
+    let action = action.unwrap_or(SyncAction::Run { dry_run: false, force: false, notify: false, unattended: false });
     match action {
         SyncAction::Add { from, to, playlists, all, liked, both, public } => {
             if from == to {
@@ -664,13 +863,21 @@ async fn sync(action: Option<SyncAction>, store: &Store) -> Result<bool> {
             }
             Ok(ok)
         }
-        SyncAction::Run { dry_run, force, .. } => {
+        SyncAction::Run { dry_run, force, notify, .. } => {
             let all: Vec<usize> = (0..store.syncs().len()).collect();
             if all.is_empty() {
                 ui::note("Nothing to sync yet. Start with `nullconvert sync add spotify deezer`");
                 return Ok(true);
             }
-            run_syncs(&all, HashMap::new(), dry_run, force, store).await
+            let before = store.syncs();
+            let result = run_syncs(&all, HashMap::new(), dry_run, force, store).await;
+            if notify && !dry_run {
+                match &result {
+                    Ok(_) => tell(&before, &store.syncs()),
+                    Err(e) => _ = notify::show("Your playlists could not be synced", &format!("{e:#}")),
+                }
+            }
+            result
         }
         SyncAction::List => {
             for (i, pair) in store.syncs().iter().enumerate() {
@@ -691,7 +898,7 @@ async fn sync(action: Option<SyncAction>, store: &Store) -> Result<bool> {
             ui::done(&format!("No longer syncing {}. Both playlists are still there", bold(&pair.name)));
             Ok(true)
         }
-        SyncAction::Schedule { every } => {
+        SyncAction::Schedule { every, notify } => {
             let (minutes, text) = match every {
                 Every::HalfHour => (30, "every half hour"),
                 Every::Hour => (60, "every hour"),
@@ -703,12 +910,34 @@ async fn sync(action: Option<SyncAction>, store: &Store) -> Result<bool> {
                     return Ok(true);
                 }
             };
-            schedule::set(minutes)?;
+            schedule::set(minutes, notify)?;
             ui::done(&format!("Syncing {} while this computer is on", bold(text)));
             ui::note("See how it went with `nullconvert sync list`");
             Ok(true)
         }
     }
+}
+
+/// Notify about what's worth knowing: changes, and problems that weren't there last time.
+fn tell(before: &[Pair], after: &[Pair]) {
+    let lines: Vec<String> = after
+        .iter()
+        .zip(before)
+        .filter(|(now, then)| {
+            let failed = now.note.starts_with("failed");
+            if failed { now.note != then.note } else { !now.note.starts_with("up to date") }
+        })
+        .map(|(now, _)| format!("{}: {}", now.name, now.note))
+        .collect();
+    if lines.is_empty() {
+        return;
+    }
+    let mut text = lines.iter().take(3).cloned().collect::<Vec<_>>().join("\n");
+    if lines.len() > 3 {
+        text.push_str(&format!("\nand {} more", lines.len() - 3));
+    }
+    let failed = after.iter().any(|p| p.note.starts_with("failed"));
+    notify::show(if failed { "Not all playlists could be synced" } else { "Your playlists were synced" }, &text);
 }
 
 /// Never write to a playlist that was deleted. Playlists of others aren't always listed.

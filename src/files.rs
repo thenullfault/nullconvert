@@ -9,7 +9,7 @@ use async_trait::async_trait;
 use clap::ValueEnum;
 use serde::{Deserialize, Serialize};
 
-use crate::model::{Playlist, Service, Track, clean, clean_isrc};
+use crate::model::{Item, Kind, Playlist, Service, Track, clean, clean_isrc};
 use crate::provider::{Provider, Tracks};
 
 #[derive(Clone, Copy, PartialEq, Eq, ValueEnum, Debug)]
@@ -34,8 +34,91 @@ struct Entry {
     link: Option<String>,
 }
 
+impl Entry {
+    fn new(from: Service, t: &Track) -> Self {
+        Entry {
+            title: t.title.clone(),
+            artists: t.artists.clone(),
+            album: t.album.clone(),
+            duration_ms: t.duration_ms,
+            isrc: t.isrc.clone(),
+            link: track_link(from, &t.id),
+        }
+    }
+
+    fn track(self) -> Option<Track> {
+        let track = Track {
+            title: clean(&self.title),
+            artists: self.artists.iter().map(|a| clean(a)).collect(),
+            album: clean(&self.album),
+            duration_ms: self.duration_ms,
+            isrc: clean_isrc(self.isrc.as_deref()),
+            ..Track::default()
+        };
+        (!track.title.is_empty()).then_some(track)
+    }
+}
+
+/// A whole library in one file.
+#[derive(Serialize, Deserialize)]
+pub struct Backup {
+    /// Version of this format.
+    nullconvert_backup: u32,
+    service: Service,
+    /// Unix seconds.
+    made: u64,
+    playlists: Vec<Document>,
+    liked: Vec<Entry>,
+    albums: Vec<Item>,
+    artists: Vec<Item>,
+}
+
+impl Backup {
+    pub fn new(service: Service, made: u64) -> Self {
+        Backup { nullconvert_backup: 1, service, made, playlists: vec![], liked: vec![], albums: vec![], artists: vec![] }
+    }
+
+    pub fn put(&mut self, playlist: &Playlist, tracks: &[Track]) {
+        let tracks: Vec<Entry> = tracks.iter().map(|t| Entry::new(self.service, t)).collect();
+        if playlist.liked {
+            self.liked = tracks;
+            return;
+        }
+        self.playlists.push(Document {
+            id: Some(playlist.id.clone()),
+            followed: !playlist.owned,
+            name: playlist.name.clone(),
+            description: playlist.description.clone(),
+            tracks,
+        });
+    }
+
+    pub fn put_items(&mut self, kind: Kind, items: Vec<Item>) {
+        match kind {
+            Kind::Album => self.albums = items,
+            Kind::Artist => self.artists = items,
+        }
+    }
+
+    /// Existing files are never touched.
+    pub fn write(&self, path: &Path) -> Result<()> {
+        let bytes = serde_json::to_vec_pretty(self)?;
+        let mut file = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(path)
+            .with_context(|| format!("could not create {}", path.display()))?;
+        file.write_all(&bytes).with_context(|| format!("could not write {}", path.display()))
+    }
+}
+
 #[derive(Serialize, Deserialize)]
 struct Document {
+    /// On its own service; only in backups.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    id: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    followed: bool,
     name: String,
     #[serde(default)]
     description: String,
@@ -53,8 +136,40 @@ pub fn track_link(service: Service, id: &str) -> Option<String> {
         Service::Tidal => Some(format!("https://tidal.com/browse/track/{id}")),
         // Songs from the user's own files have ids that lead nowhere.
         Service::Apple => id.bytes().all(|b| b.is_ascii_digit()).then(|| format!("https://music.apple.com/song/{id}")),
+        Service::Listenbrainz => Some(format!("https://musicbrainz.org/recording/{id}")),
         Service::File => None,
     }
+}
+
+/// The other way around: the id in a link to a song.
+pub fn track_id(service: Service, text: &str) -> Option<String> {
+    let url = reqwest::Url::parse(text.trim()).ok().filter(|u| matches!(u.scheme(), "https" | "http"))?;
+    let host = url.host_str()?;
+    let after = |word: &str| {
+        let mut parts = url.path_segments()?;
+        parts.find(|p| *p == word)?;
+        parts.next().map(String::from)
+    };
+    let digits = |id: &String| !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit());
+    let query = |name: &str| url.query_pairs().find(|(k, _)| k == name).map(|(_, v)| v.into_owned());
+    match (service, host) {
+        (Service::Spotify, "open.spotify.com") => {
+            after("track").filter(|id| id.len() == 22 && id.bytes().all(|b| b.is_ascii_alphanumeric()))
+        }
+        (Service::Deezer, "www.deezer.com" | "deezer.com") => after("track").filter(digits),
+        (Service::Tidal, "tidal.com" | "www.tidal.com" | "listen.tidal.com") => after("track").filter(digits),
+        (Service::Youtube, "music.youtube.com" | "www.youtube.com" | "youtube.com") => query("v"),
+        (Service::Youtube, "youtu.be") => url.path_segments()?.next().map(String::from),
+        (Service::Listenbrainz, "musicbrainz.org" | "listenbrainz.org") => {
+            after("recording").or_else(|| after("track")).filter(|id| crate::listenbrainz::is_id(id))
+        }
+        // An album page with a song selected, or the page of a song.
+        (Service::Apple, "music.apple.com") => {
+            query("i").or_else(|| url.path_segments()?.next_back().map(String::from)).filter(digits)
+        }
+        _ => None,
+    }
+    .filter(|id| service != Service::Youtube || (id.len() == 11 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b))))
 }
 
 /// Write one playlist to a new file in `dir`. Existing files are never touched.
@@ -63,19 +178,11 @@ pub fn export(dir: &Path, format: Format, from: Service, playlist: &Playlist, tr
         Format::Csv => to_csv(from, playlist, tracks)?,
         Format::Json => {
             let document = Document {
+                id: None,
+                followed: false,
                 name: playlist.name.clone(),
                 description: playlist.description.clone(),
-                tracks: tracks
-                    .iter()
-                    .map(|t| Entry {
-                        title: t.title.clone(),
-                        artists: t.artists.clone(),
-                        album: t.album.clone(),
-                        duration_ms: t.duration_ms,
-                        isrc: t.isrc.clone(),
-                        link: track_link(from, &t.id),
-                    })
-                    .collect(),
+                tracks: tracks.iter().map(|t| Entry::new(from, t)).collect(),
             };
             serde_json::to_vec_pretty(&document)?
         }
@@ -168,11 +275,44 @@ fn to_m3u(from: Service, playlist: &Playlist, tracks: &[Track]) -> String {
 }
 
 /// Files acting as a music service that can only be read.
+#[derive(Default)]
 pub struct Files {
     playlists: Vec<(Playlist, Vec<Track>)>,
+    liked: Vec<Track>,
+    albums: Vec<Item>,
+    artists: Vec<Item>,
 }
 
 impl Files {
+    /// Read a backup. Also returns the service it was made of, and when.
+    pub fn restore(path: &Path) -> Result<(Self, Service, u64)> {
+        let bytes = fs::read(path).with_context(|| format!("could not read {}", path.display()))?;
+        let backup: Backup = serde_json::from_slice(&bytes).context("that isn't a backup made by nullconvert")?;
+        if backup.nullconvert_backup != 1 {
+            bail!("this backup was made by a newer version. Run `nullconvert update`");
+        }
+        let service = backup.service;
+        let tidy = |items: Vec<Item>| -> Vec<Item> {
+            let fix = |i: Item| Item { name: clean(&i.name), artists: i.artists.iter().map(|a| clean(a)).collect(), ..i };
+            items.into_iter().map(fix).filter(|i| !i.name.is_empty()).collect()
+        };
+        let mut files = Files {
+            playlists: Vec::new(),
+            liked: backup.liked.into_iter().filter_map(Entry::track).collect(),
+            albums: tidy(backup.albums),
+            artists: tidy(backup.artists),
+        };
+        for mut document in backup.playlists {
+            // The same for every backup, so a newer one updates the playlists restored before.
+            let id = format!("backup#{}#{}", service.slug(), document.id.take().unwrap_or_else(|| document.name.clone()));
+            let owned = !document.followed;
+            let (name, description, tracks) = from_document(document);
+            let playlist = Playlist { name, description, count: tracks.len(), owned, ..Playlist::with_id(&id) };
+            files.playlists.push((playlist, tracks));
+        }
+        Ok((files, service, backup.made))
+    }
+
     pub fn open(paths: &[PathBuf]) -> Result<Self> {
         let mut playlists: Vec<(Playlist, Vec<Track>)> = Vec::new();
         for path in paths {
@@ -193,7 +333,7 @@ impl Files {
                 playlists.push((playlist, tracks));
             }
         }
-        Ok(Files { playlists })
+        Ok(Files { playlists, ..Files::default() })
     }
 }
 
@@ -234,20 +374,7 @@ fn decode(bytes: &[u8]) -> String {
 }
 
 fn from_document(d: Document) -> Found {
-    let tracks = d
-        .tracks
-        .into_iter()
-        .map(|t| Track {
-            id: String::new(),
-            title: clean(&t.title),
-            artists: t.artists.iter().map(|a| clean(a)).collect(),
-            album: clean(&t.album),
-            duration_ms: t.duration_ms,
-            isrc: clean_isrc(t.isrc.as_deref()),
-            ..Track::default()
-        })
-        .filter(|t| !t.title.is_empty())
-        .collect();
+    let tracks = d.tracks.into_iter().filter_map(Entry::track).collect();
     (clean(&d.name), clean(&d.description), tracks)
 }
 
@@ -359,7 +486,24 @@ impl Provider for Files {
         Ok(self.playlists.iter().map(|(p, _)| p.clone()).collect())
     }
 
+    fn has(&self, kind: Kind) -> bool {
+        match kind {
+            Kind::Album => !self.albums.is_empty(),
+            Kind::Artist => !self.artists.is_empty(),
+        }
+    }
+
+    async fn library(&self, kind: Kind) -> Result<Vec<Item>> {
+        Ok(match kind {
+            Kind::Album => self.albums.clone(),
+            Kind::Artist => self.artists.clone(),
+        })
+    }
+
     async fn tracks(&self, playlist: &Playlist) -> Result<Tracks> {
+        if playlist.liked {
+            return Ok(Tracks { tracks: self.liked.clone(), skipped: 0 });
+        }
         let (_, tracks) = self.playlists.iter().find(|(p, _)| p.id == playlist.id).context("no such playlist")?;
         Ok(Tracks { tracks: tracks.clone(), skipped: 0 })
     }
@@ -415,6 +559,52 @@ mod tests {
         // A second export doesn't replace the first.
         let again = export(&dir, Format::Csv, Service::Spotify, &playlist, &tracks).unwrap();
         assert!(again.ends_with("Mix_ 1_2 (2).csv"));
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn links_to_songs() {
+        for (service, id) in [
+            (Service::Spotify, "4cOdK2wGLETKBW3PvgPWqT"),
+            (Service::Deezer, "3135556"),
+            (Service::Youtube, "dQw4w9WgXcQ"),
+            (Service::Tidal, "1234"),
+            (Service::Apple, "1440833098"),
+            (Service::Listenbrainz, "60fa767a-d85d-4991-82bc-4294e0b11ae7"),
+        ] {
+            assert_eq!(track_id(service, &track_link(service, id).unwrap()).as_deref(), Some(id));
+        }
+        let is = |service, link| track_id(service, link);
+        assert_eq!(is(Service::Apple, "https://music.apple.com/nl/album/x/1440833081?i=1440833098").as_deref(), Some("1440833098"));
+        assert_eq!(is(Service::Deezer, "https://www.deezer.com/en/track/5?utm=x").as_deref(), Some("5"));
+        assert_eq!(is(Service::Deezer, "https://www.deezer.com/en/album/5"), None);
+        assert_eq!(is(Service::Spotify, "https://evil.example/track/4cOdK2wGLETKBW3PvgPWqT"), None);
+        assert_eq!(is(Service::Spotify, "Song"), None);
+    }
+
+    #[tokio::test]
+    async fn backups_hold_everything() {
+        let dir = scratch();
+        fs::create_dir_all(&dir).unwrap();
+        let (playlist, tracks) = sample();
+        let mut backup = Backup::new(Service::Spotify, 5);
+        backup.put(&playlist, &tracks);
+        backup.put(&Playlist { owned: false, ..Playlist::with_id("q") }, &tracks);
+        backup.put(&Playlist::liked(), &tracks[..1]);
+        let album = Item { id: "a".into(), name: "Album".into(), upc: Some("1".into()), size: 3, ..Item::default() };
+        backup.put_items(Kind::Album, vec![album]);
+        let path = dir.join("b.json");
+        backup.write(&path).unwrap();
+        assert!(backup.write(&path).is_err());
+
+        let (files, service, made) = Files::restore(&path).unwrap();
+        assert_eq!((service, made), (Service::Spotify, 5));
+        let back = files.playlists().await.unwrap();
+        assert_eq!((back[0].id.as_str(), back[0].owned, back[1].owned), ("backup#spotify#p", true, false));
+        assert_eq!(files.tracks(&back[0]).await.unwrap().tracks.len(), 2);
+        assert_eq!(files.tracks(&Playlist::liked()).await.unwrap().tracks[0].isrc.as_deref(), Some("GBDUW0000059"));
+        assert_eq!(files.library(Kind::Album).await.unwrap()[0].upc.as_deref(), Some("1"));
+        assert!(files.has(Kind::Album) && !files.has(Kind::Artist));
         fs::remove_dir_all(dir).unwrap();
     }
 

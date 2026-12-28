@@ -13,6 +13,7 @@ pub enum Service {
     Tidal,
     /// Apple Music.
     Apple,
+    Listenbrainz,
     /// Playlists in files on this computer.
     #[value(skip)]
     File,
@@ -27,7 +28,8 @@ pub enum Kind {
 }
 
 /// A saved album or followed artist.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Item {
     pub id: String,
     /// Album title or artist name.
@@ -42,8 +44,8 @@ pub struct Item {
 
 impl Service {
     /// The ones to choose from.
-    pub const ALL: [Service; 5] =
-        [Service::Spotify, Service::Deezer, Service::Youtube, Service::Tidal, Service::Apple];
+    pub const ALL: [Service; 6] =
+        [Service::Spotify, Service::Deezer, Service::Youtube, Service::Tidal, Service::Apple, Service::Listenbrainz];
 
     pub fn slug(self) -> &'static str {
         match self {
@@ -52,6 +54,7 @@ impl Service {
             Service::Youtube => "youtube",
             Service::Tidal => "tidal",
             Service::Apple => "apple",
+            Service::Listenbrainz => "listenbrainz",
             Service::File => "file",
         }
     }
@@ -64,6 +67,7 @@ impl Service {
             Service::Youtube => (255, 48, 64),
             Service::Tidal => (96, 220, 232),
             Service::Apple => (252, 92, 140),
+            Service::Listenbrainz => (235, 116, 59),
             Service::File => (255, 190, 92),
         }
     }
@@ -77,6 +81,7 @@ impl fmt::Display for Service {
             Service::Youtube => "YouTube Music",
             Service::Tidal => "Tidal",
             Service::Apple => "Apple Music",
+            Service::Listenbrainz => "ListenBrainz",
             Service::File => "File",
         })
     }

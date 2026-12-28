@@ -73,12 +73,16 @@ impl Job<'_> {
             targets = written.targets;
         }
 
-        let mut lost = 0;
+        let (mut lost, mut skipped) = (0, 0);
         for (track, outcome) in tracks.into_iter().zip(&found) {
             let why = match outcome {
                 Outcome::Unsure(_) => "only similar tracks found",
                 Outcome::Missing => "not found",
                 Outcome::Exact(id) | Outcome::Close(id) if refused.contains(id) => "refused",
+                Outcome::Skip => {
+                    skipped += 1;
+                    continue;
+                }
                 _ => continue,
             };
             lost += 1;
@@ -86,6 +90,9 @@ impl Job<'_> {
         }
         if lost > 0 {
             parts.push(paint(&format!("{lost} left out"), (255, 190, 92)));
+        }
+        if skipped > 0 {
+            parts.push(format!("{skipped} left out by you"));
         }
         if read.skipped > 0 {
             parts.push(format!("{} not music", read.skipped));
@@ -212,6 +219,7 @@ pub fn playlist_link(service: Service, id: &str) -> String {
         Service::Youtube => format!("https://music.youtube.com/playlist?list={id}"),
         Service::Tidal => format!("https://tidal.com/browse/playlist/{id}"),
         Service::Apple => format!("https://music.apple.com/library/playlist/{id}"),
+        Service::Listenbrainz => format!("https://listenbrainz.org/playlist/{id}"),
         Service::File => id.to_string(),
     }
 }

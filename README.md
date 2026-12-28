@@ -1,6 +1,6 @@
 # nullconvert
 
-Move your music between Spotify, Deezer, YouTube Music, Tidal and Apple Music, in any direction, from your terminal.
+Move your music between Spotify, Deezer, YouTube Music, Tidal, Apple Music and ListenBrainz, in any direction, from your terminal.
 
 ```
 nullconvert spotify deezer
@@ -22,7 +22,11 @@ irm https://raw.githubusercontent.com/thenullfault/nullconvert/main/install.ps1 
 curl -fsSL https://raw.githubusercontent.com/thenullfault/nullconvert/main/install.sh | sh
 ```
 
-**With Rust**, from this folder: `cargo install --path .`
+**With Rust**: `cargo install --git https://github.com/thenullfault/nullconvert`
+
+Later on, `nullconvert update` gets you the newest version.
+
+For tab completion, add the output of `nullconvert completions bash` (or `zsh`, `fish`, `powershell`, `elvish`) to your shell's startup file.
 
 ## Signing in
 
@@ -39,25 +43,34 @@ You do this once per service. nullconvert walks you through it.
 - **Apple Music**: needs a key from the Apple Developer Program (about $99 a year). Without one, you can still get your
   playlists out: in the Music app, choose File › Library › Export Playlist, and run `nullconvert import spotify playlist.txt`.
 
-Logins are stored unencrypted in a file only your user account should be able to read, and are only sent to the service they belong to.
+- **ListenBrainz**: paste the user token from [your settings](https://listenbrainz.org/settings/). It's free.
+
+Logins are encrypted, with a key kept by Credential Manager on Windows, the Keychain on macOS, or your keyring on Linux
+(this needs `secret-tool`, from the package `libsecret-tools` or `libsecret`). Where none of those is available, like on most servers
+or when you set `NULLCONVERT_HOME`, they are stored unencrypted in a file only your user account should be able to read.
+Programs that run under your account can still get at them. Logins are only sent to the service they belong to.
 Treat the `arl` and the YouTube Music cookie like passwords: the cookie gives access to your Google account.
 
 ### What works where
 
-| | Spotify | Deezer | YouTube Music | Tidal | Apple Music |
-|---|---|---|---|---|---|
-| Interface | official | unofficial | unofficial | official | official |
-| Needs | free app, Premium | browser cookie | browser cookie | free app | paid developer account |
-| Playlists, liked songs, albums | yes | yes | yes | yes | yes¹ |
-| Followed artists | yes | yes | yes | yes | no |
-| Undo, and keeping a copy in sync | yes | yes | yes | yes | no² |
-| Exact matching by ISRC | yes | yes | no³ | yes | yes |
+| | Spotify | Deezer | YouTube Music | Tidal | Apple Music | ListenBrainz |
+|---|---|---|---|---|---|---|
+| Interface | official | unofficial | unofficial | official | official | official |
+| Needs | free app, Premium | browser cookie | browser cookie | free app | paid developer account | free token |
+| Playlists, liked songs | yes | yes | yes | yes | yes¹ | yes |
+| Saved albums | yes | yes | yes | yes | yes | no |
+| Followed artists | yes | yes | yes | yes | no | no |
+| Undo, and keeping a copy in sync | yes | yes | yes | yes | no² | yes |
+| Exact matching by ISRC | yes | yes | no³ | yes | yes | to it only⁴ |
 
 ¹ "Liked songs" are the songs in your Apple Music library.
 ² Apple doesn't let other apps remove anything. Converting again still adds new songs.
 ³ YouTube Music doesn't share these codes, so songs are matched by title, artist and length.
+⁴ Through MusicBrainz, which allows one request per second, so long playlists take a while.
 
-Tidal, YouTube Music and Apple Music are new and have been tested without real accounts so far.
+ListenBrainz also lists what you played most this month, this year and ever, which you can convert like any other playlist.
+
+Tidal, YouTube Music, Apple Music and ListenBrainz are new and have been tested without real accounts so far.
 Please [report](https://github.com/thenullfault/nullconvert/issues) what doesn't work.
 
 ## More ways to use it
@@ -77,6 +90,11 @@ nullconvert history                              # what earlier runs changed
 
 nullconvert export spotify --all -o backup       # save playlists as CSV (or -f json, -f m3u)
 nullconvert import deezer songs.csv              # turn files into playlists
+
+nullconvert backup spotify                       # your whole library in one file
+nullconvert restore spotify-backup-123.json tidal     # put it back, on any service
+
+nullconvert podcasts spotify                     # save the podcasts you follow for another podcast app
 ```
 
 | Option | |
@@ -96,6 +114,10 @@ nullconvert import deezer songs.csv              # turn files into playlists
 **Undo** only removes what nullconvert added. A playlist you added songs to yourself is kept.
 
 **Import** reads CSV (also from Exportify, Soundiiz and TuneMyMusic), JSON, M3U, playlists exported by Apple's Music app, and text files with `Artist - Title` lines.
+
+**Restore** puts back everything in the backup, or only what you name. It makes new playlists and doesn't touch the ones you have; restoring again adds to those.
+
+**Podcasts** are saved as an OPML file, which most podcast apps can open. Their addresses are looked up in Apple's public directory. Only Spotify lets apps see which ones you follow.
 
 **Covers** are copied to Spotify. The other services have no known way to set them.
 
@@ -126,6 +148,7 @@ nullconvert sync add spotify deezer "Road trip"          # Deezer follows Spotif
 nullconvert sync add spotify deezer "Road trip" --both   # changes go both ways
 nullconvert sync                                         # update everything now
 nullconvert sync schedule 6h                             # do it automatically (30m, 1h, 6h, daily, off)
+nullconvert sync schedule 6h --notify                    # and show a notification when something changed or went wrong
 nullconvert sync list                                    # what is synced, and how it went
 nullconvert sync remove 1                                # stop syncing; both playlists stay
 ```
@@ -141,6 +164,15 @@ The schedule uses what your system already has (Task Scheduler, launchd, systemd
 1. By ISRC, the code that identifies a recording. This is exact.
 2. Otherwise by title, artist and length. A live version, remix or cover is never picked silently: you get asked.
 3. Whatever is left is listed at the end and saved as a CSV file.
+
+Got a wrong one? Correct it, and it's remembered:
+
+```sh
+nullconvert fix spotify deezer "Road trip"
+```
+
+Pick the song, and then the right one from the search results or by pasting a link. It's swapped in that playlist (the new one ends up at
+the end) and used in later conversions and syncs. You can also choose to always leave a song out.
 
 Interrupted or rate-limited? Run the same command again and it continues where it stopped.
 Playlists that don't fit on the other side (Deezer holds 2,000 tracks per playlist, YouTube Music 5,000) are split into parts.

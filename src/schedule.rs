@@ -9,7 +9,7 @@ use anyhow::{Context, Result, bail};
 const NAME: &str = "nullconvert-sync";
 
 /// Run every so many minutes; one of 15, 30 or whole hours up to a day.
-pub fn set(minutes: u32) -> Result<()> {
+pub fn set(minutes: u32, notify: bool) -> Result<()> {
     if std::env::var_os("NULLCONVERT_HOME").is_some() {
         bail!("a schedule can't be combined with NULLCONVERT_HOME");
     }
@@ -20,12 +20,16 @@ pub fn set(minutes: u32) -> Result<()> {
     if exe.contains(special) {
         bail!("can't schedule a program in {exe}");
     }
+    let mut args = vec!["sync", "run", "--unattended"];
+    if notify {
+        args.push("--notify");
+    }
     if cfg!(windows) {
-        windows(exe, minutes)
+        windows(exe, minutes, &args)
     } else if cfg!(target_os = "macos") {
-        mac(exe, minutes)
+        mac(exe, minutes, &args)
     } else {
-        linux(exe, minutes)
+        linux(exe, minutes, &args)
     }
 }
 
@@ -57,9 +61,9 @@ pub fn clear() -> Result<()> {
     Ok(())
 }
 
-fn windows(exe: &str, minutes: u32) -> Result<()> {
+fn windows(exe: &str, minutes: u32, args: &[&str]) -> Result<()> {
     // conhost keeps a console window from popping up.
-    let command = format!("conhost.exe --headless \"{exe}\" sync run --unattended");
+    let command = format!("conhost.exe --headless \"{exe}\" {}", args.join(" "));
     let (unit, every) = match minutes {
         1440 => ("DAILY", 1),
         m if m % 60 == 0 => ("HOURLY", m / 60),
@@ -73,8 +77,9 @@ fn agent() -> Result<PathBuf> {
     Ok(home.home_dir().join("Library/LaunchAgents").join(format!("{NAME}.plist")))
 }
 
-fn mac(exe: &str, minutes: u32) -> Result<()> {
+fn mac(exe: &str, minutes: u32, args: &[&str]) -> Result<()> {
     let exe = exe.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
+    let args: String = args.iter().map(|a| format!("<string>{a}</string>")).collect();
     let plist = format!(
         r#"<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -82,7 +87,7 @@ fn mac(exe: &str, minutes: u32) -> Result<()> {
 <dict>
   <key>Label</key><string>{NAME}</string>
   <key>ProgramArguments</key>
-  <array><string>{exe}</string><string>sync</string><string>run</string><string>--unattended</string></array>
+  <array><string>{exe}</string>{args}</array>
   <key>StartInterval</key><integer>{}</integer>
 </dict>
 </plist>
@@ -101,13 +106,14 @@ fn units() -> Result<PathBuf> {
     Ok(base.config_dir().join("systemd/user"))
 }
 
-fn linux(exe: &str, minutes: u32) -> Result<()> {
+fn linux(exe: &str, minutes: u32, args: &[&str]) -> Result<()> {
+    let args = args.join(" ");
     clear()?;
     if succeeds("systemctl", &["--user", "show-environment"]) {
         let units = units()?;
         std::fs::create_dir_all(&units)?;
         let service = format!(
-            "[Unit]\nDescription=Keep playlists in sync\n\n[Service]\nType=oneshot\nExecStart=\"{exe}\" sync run --unattended\n"
+            "[Unit]\nDescription=Keep playlists in sync\n\n[Service]\nType=oneshot\nExecStart=\"{exe}\" {args}\n"
         );
         let timer = format!(
             "[Unit]\nDescription=Keep playlists in sync\n\n[Timer]\nOnActiveSec=1min\nOnUnitActiveSec={minutes}min\n\n[Install]\nWantedBy=timers.target\n"
@@ -123,7 +129,7 @@ fn linux(exe: &str, minutes: u32) -> Result<()> {
         m => format!("*/{m} * * * *"),
     };
     let mut table = without_ours(&crontab().unwrap_or_default());
-    table.push_str(&format!("{when} \"{exe}\" sync run --unattended >/dev/null 2>&1 # {NAME}\n"));
+    table.push_str(&format!("{when} \"{exe}\" {args} >/dev/null 2>&1 # {NAME}\n"));
     write_crontab(&table).context("found neither systemd nor cron to run it with")
 }
 

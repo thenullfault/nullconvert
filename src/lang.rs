@@ -34,7 +34,23 @@ fn system() -> Option<String> {
     ["LC_ALL", "LC_MESSAGES", "LANG"]
         .iter()
         .find_map(|name| std::env::var(name).ok().filter(|v| !v.is_empty()))
-        .or_else(sys_locale::get_locale)
+        .or_else(from_settings)
+}
+
+#[cfg(windows)]
+fn from_settings() -> Option<String> {
+    sys_locale::get_locale()
+}
+
+#[cfg(target_os = "macos")]
+fn from_settings() -> Option<String> {
+    let said = std::process::Command::new("/usr/bin/defaults").args(["read", "-g", "AppleLocale"]).output().ok()?;
+    String::from_utf8(said.stdout).ok()
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+fn from_settings() -> Option<String> {
+    None
 }
 
 fn table(wanted: &str) -> Table {

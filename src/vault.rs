@@ -156,6 +156,7 @@ mod system {
 /// nullconvert looks like another program to the Keychain after every update.
 #[cfg(target_os = "macos")]
 mod system {
+    use crate::lang::tr;
     use std::io::Write;
     use std::process::{Command, Stdio};
 
@@ -188,6 +189,7 @@ mod system {
 
 #[cfg(not(any(windows, target_os = "macos")))]
 mod system {
+    use crate::lang::tr;
     use std::io::Write;
     use std::process::{Command, Stdio};
 

@@ -1,6 +1,6 @@
 [package]
 name = "nullconvert"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.88"
 description = "Move playlists between Spotify and Deezer from your terminal"
@@ -16,6 +16,7 @@ async-trait = "0.1"
 base64 = "0.22"
 clap = { version = "4", features = ["derive", "env"] }
 console = "0.16"
+csv = "1"
 directories = "6"
 futures = "0.3"
 indicatif = "0.18"

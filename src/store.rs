@@ -9,7 +9,9 @@ use std::sync::Mutex;
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
+use crate::history::History;
 use crate::model::Service;
+use crate::net::unix;
 
 #[derive(Default, Clone, Serialize, Deserialize)]
 #[serde(default)]
@@ -25,6 +27,9 @@ pub struct SpotifyToken {
     pub refresh: String,
     /// Unix seconds.
     pub expires_at: u64,
+    /// Granted permissions, separated by spaces.
+    #[serde(default)]
+    pub scope: String,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -38,6 +43,7 @@ pub struct Store {
     credentials: Mutex<Credentials>,
     matches: Mutex<HashMap<String, Match>>,
     links: Mutex<HashMap<String, Vec<String>>>,
+    pub history: History,
 }
 
 impl Store {
@@ -58,6 +64,7 @@ impl Store {
             credentials: Mutex::new(load(&dir.join("credentials.json"))),
             matches: Mutex::new(load(&dir.join("matches.json"))),
             links: Mutex::new(load(&dir.join("links.json"))),
+            history: History::new(dir.join("history"), unix()),
             dir,
         })
     }

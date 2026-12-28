@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 
 use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
 
-use crate::model::Track;
+use crate::model::{Item, Track};
 
 /// At or above: taken without asking.
 pub const SURE: f64 = 0.85;
@@ -127,6 +127,27 @@ pub fn score(a: &Track, b: &Track) -> f64 {
         score = score.min(0.5);
     }
     score.clamp(0.0, 1.0)
+}
+
+/// Same scale as [`score`], for albums.
+pub fn album_score(a: &Item, b: &Item) -> f64 {
+    if a.upc.is_some() && a.upc == b.upc {
+        return 1.0;
+    }
+    let as_track = |i: &Item| Track { title: i.name.clone(), artists: i.artists.clone(), ..Track::default() };
+    let size = match a.size.abs_diff(b.size) {
+        _ if a.size == 0 || b.size == 0 => 0.0,
+        0 => 0.045,
+        // Another edition.
+        n => -0.03 * n.min(5) as f64,
+    };
+    // Track scores of tracks without a length stop at 0.955.
+    (score(&as_track(a), &as_track(b)) + size).clamp(0.0, 1.0)
+}
+
+/// Artists have nothing but their name to go by.
+pub fn same_artist(a: &Item, b: &Item) -> bool {
+    normalize(&a.name) == normalize(&b.name)
 }
 
 #[cfg(test)]

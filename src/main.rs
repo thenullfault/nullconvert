@@ -1,5 +1,8 @@
 mod convert;
 mod deezer;
+mod files;
+mod history;
+mod job;
 mod matcher;
 mod model;
 mod net;
@@ -9,24 +12,25 @@ mod spotify;
 mod store;
 mod ui;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::path::PathBuf;
 use std::process::ExitCode;
-use std::sync::Arc;
-use std::sync::atomic::Ordering;
 use std::time::Instant;
 
-use anyhow::{Context, Result, bail};
-use clap::{Parser, Subcommand};
+use anyhow::{Result, bail};
+use clap::{Args, Parser, Subcommand};
 use inquire::{Confirm, InquireError, MultiSelect, Select, validator::MinLengthValidator};
 
-use convert::{Outcome, Pick, Target};
-use model::{Playlist, Service, Track};
+use convert::Target;
+use files::{Files, Format};
+use history::count;
+use job::{Job, Report, library_name};
+use model::{Kind, Playlist, Service};
 use net::Stop;
 use provider::Provider;
-use store::{Match, Store};
-use ui::{Live, Tally, bold, brand, dim, paint};
+use store::Store;
+use ui::{Live, bold, brand, dim};
 
 /// Move playlists between Spotify and Deezer.
 ///
@@ -39,15 +43,43 @@ struct Cli {
     from: Option<Service>,
     /// Where they should go
     to: Option<Service>,
+    #[command(flatten)]
+    selection: Selection,
+    #[command(flatten)]
+    options: Options,
+    /// No logo animation
+    #[arg(long, global = true, env = "NULLCONVERT_NO_ANIMATION", value_parser = clap::builder::FalseyValueParser::new())]
+    no_animation: bool,
+
+    #[command(subcommand)]
+    command: Option<Command>,
+}
+
+/// What to convert.
+#[derive(Args, Default)]
+struct Selection {
     /// Playlist links or names (leave out to pick from a list)
     playlists: Vec<String>,
-
-    /// Convert all your own playlists
+    /// All your own playlists
     #[arg(short, long)]
     all: bool,
-    /// Include your liked songs
+    /// Your liked songs
     #[arg(short, long)]
     liked: bool,
+    /// Your saved albums
+    #[arg(long)]
+    albums: bool,
+    /// The artists you follow
+    #[arg(long)]
+    artists: bool,
+    /// The whole library: playlists, liked songs, albums and artists
+    #[arg(short, long)]
+    everything: bool,
+}
+
+/// How to write it.
+#[derive(Args)]
+struct Options {
     /// Make new playlists instead of updating the ones from an earlier run
     #[arg(short, long)]
     new: bool,
@@ -60,16 +92,43 @@ struct Cli {
     /// Don't ask about uncertain matches, skip them
     #[arg(short, long)]
     yes: bool,
-    /// No logo animation
-    #[arg(long, global = true, env = "NULLCONVERT_NO_ANIMATION", value_parser = clap::builder::FalseyValueParser::new())]
-    no_animation: bool,
-
-    #[command(subcommand)]
-    command: Option<Command>,
 }
 
 #[derive(Subcommand)]
 enum Command {
+    /// Save playlists as files
+    Export {
+        from: Service,
+        /// Playlist links or names (leave out to pick from a list)
+        playlists: Vec<String>,
+        /// All your own playlists
+        #[arg(short, long)]
+        all: bool,
+        /// Your liked songs
+        #[arg(short, long)]
+        liked: bool,
+        #[arg(short, long, value_enum, default_value = "csv")]
+        format: Format,
+        /// Folder to put them in
+        #[arg(short, long, default_value = ".")]
+        output: PathBuf,
+    },
+    /// Turn CSV, JSON, M3U or text files into playlists
+    Import {
+        to: Service,
+        #[arg(required = true)]
+        files: Vec<PathBuf>,
+        #[command(flatten)]
+        options: Options,
+    },
+    /// Take back what the last run changed
+    Undo {
+        /// Don't ask first
+        #[arg(short, long)]
+        yes: bool,
+    },
+    /// Show what earlier runs changed
+    History,
     /// Sign in to a service (again)
     Login { service: Service },
     /// Forget a saved login
@@ -125,8 +184,32 @@ async fn run(cli: Cli, store: &Store) -> Result<bool> {
             store.edit_credentials(|c| match service {
                 Service::Spotify => c.spotify = None,
                 Service::Deezer => c.deezer_arl = None,
+                Service::File => {}
             })?;
             ui::done(&format!("Forgot your {} login", brand(service)));
+            return Ok(true);
+        }
+        Some(Command::Export { from, playlists, all, liked, format, output }) => {
+            let selection = Selection { playlists, all, liked, ..Selection::default() };
+            return export(from, &selection, format, &output, store).await;
+        }
+        Some(Command::Import { to, files, options }) => {
+            let source = Files::open(&files)?;
+            ui::logo(Service::File.color(), to.color());
+            let target = connect(to, store).await?;
+            let everything = Selection { all: true, ..Selection::default() };
+            return transfer(&source, target.as_ref(), &everything, &options, store).await;
+        }
+        Some(Command::Undo { yes }) => return undo(yes, store).await,
+        Some(Command::History) => {
+            let runs = history::runs(&store.dir().join("history"));
+            for run in &runs {
+                let on: Vec<_> = run.services().into_iter().map(brand).collect();
+                println!("  {} {}  {}", dim(&ago(run.started)), on.join(", "), run.summary());
+            }
+            if runs.is_empty() {
+                ui::note("Nothing yet");
+            }
             return Ok(true);
         }
         None => {}
@@ -139,41 +222,57 @@ async fn run(cli: Cli, store: &Store) -> Result<bool> {
     );
     let from = match ends.0 {
         Some(service) => service,
-        None if ui::interactive() => Select::new("Where are your playlists now?", Service::ALL.to_vec()).prompt()?,
+        None if ui::interactive() => Select::new("Where is your music now?", Service::ALL.to_vec()).prompt()?,
         None => bail!("say where to convert from and to, like `nullconvert spotify deezer`"),
     };
     let to = ends.1.unwrap_or(other(from));
     if from == to {
         bail!("{from} to {to} is the same place. Try `nullconvert {} {}`", from.slug(), other(from).slug());
     }
+    let source = connect(from, store).await?;
+    let target = connect(to, store).await?;
+    transfer(source.as_ref(), target.as_ref(), &cli.selection, &cli.options, store).await
+}
 
-    let source = setup::connect(from, store).await?;
-    ui::done(&format!("{} as {}", brand(from), bold(source.account())));
-    let target = setup::connect(to, store).await?;
-    ui::done(&format!("{} as {}", brand(to), bold(target.account())));
+async fn connect(service: Service, store: &Store) -> Result<Box<dyn Provider + '_>> {
+    let provider = setup::connect(service, store).await?;
+    ui::done(&format!("{} as {}", brand(service), bold(provider.account())));
+    Ok(provider)
+}
 
+async fn transfer(
+    from: &dyn Provider,
+    to: &dyn Provider,
+    selection: &Selection,
+    options: &Options,
+    store: &Store,
+) -> Result<bool> {
     let live = Live::spinner("Looking through your playlists");
-    let mine = source.playlists().await?;
-    let existing: HashMap<_, _> = target.playlists().await?.into_iter().map(|p| (p.id.clone(), p)).collect();
+    let mine = from.playlists().await?;
+    let existing: HashMap<_, _> = to.playlists().await?.into_iter().map(|p| (p.id.clone(), p)).collect();
     drop(live);
-    let chosen = choose(&cli, source.as_ref(), mine).await?;
+    let chosen = choose(selection, from, mine, true).await?;
     println!();
 
     let job = Job {
-        from: source.as_ref(),
-        target: Target { to: target.as_ref(), existing: &existing, store, public: cli.public, fresh: cli.new },
-        ask: ui::interactive() && !cli.yes,
-        dry_run: cli.dry_run,
+        from,
+        target: Target { to, existing: &existing, store, public: options.public, fresh: options.new },
+        ask: ui::interactive() && !options.yes,
+        dry_run: options.dry_run,
     };
     let started = Instant::now();
     let mut report = Report::default();
-    for (i, playlist) in chosen.iter().enumerate() {
-        match job.convert(playlist, &mut report).await {
+    for (i, thing) in chosen.iter().enumerate() {
+        let result = match thing {
+            Thing::Playlist(playlist) => job.convert(playlist, &mut report).await,
+            Thing::Library(kind) => job.convert_library(*kind, &mut report).await,
+        };
+        match result {
             Ok(()) => store.flush()?,
             Err(e) if e.is::<InquireError>() => return Err(e),
             Err(e) => {
                 report.failed += 1;
-                ui::fail(&format!("{}: {e:#}", bold(&playlist.name)));
+                ui::fail(&format!("{}: {e:#}", bold(thing.name())));
                 if e.is::<Stop>() {
                     let left = chosen.len() - i - 1;
                     if left > 0 {
@@ -184,64 +283,152 @@ async fn run(cli: Cli, store: &Store) -> Result<bool> {
             }
         }
     }
-    report.print(store, started, cli.dry_run)?;
+    report.print(store, started, options.dry_run)?;
+    if report.added > 0 {
+        ui::note("Changed your mind? nullconvert undo");
+    }
     Ok(report.failed == 0)
+}
+
+async fn export(from: Service, selection: &Selection, format: Format, output: &std::path::Path, store: &Store) -> Result<bool> {
+    ui::logo(from.color(), Service::File.color());
+    let source = connect(from, store).await?;
+    let mine = source.playlists().await?;
+    let chosen = choose(selection, source.as_ref(), mine, false).await?;
+    println!();
+    for thing in &chosen {
+        let Thing::Playlist(playlist) = thing else { continue };
+        let live = Live::spinner(&format!("Reading {}", bold(&playlist.name)));
+        let read = source.tracks(playlist).await?;
+        drop(live);
+        let path = files::export(output, format, from, playlist, &read.tracks)?;
+        ui::done(&format!("{}  {}", bold(&playlist.name), count(read.tracks.len(), "track")));
+        println!("    {}", dim(&path.display().to_string()));
+    }
+    Ok(true)
+}
+
+async fn undo(yes: bool, store: &Store) -> Result<bool> {
+    let runs = history::runs(&store.dir().join("history"));
+    let Some(run) = runs.first() else {
+        ui::note("There is nothing to undo");
+        return Ok(true);
+    };
+    let on: Vec<_> = run.services().into_iter().map(brand).collect();
+    println!("\n  {} on {}: {}\n", ago(run.started), on.join(", "), run.summary());
+    if !yes {
+        if !ui::interactive() {
+            bail!("add --yes to undo without being asked");
+        }
+        if !Confirm::new("Take this back?").with_default(false).prompt()? {
+            return Ok(true);
+        }
+    }
+    let mut remarks = Vec::new();
+    for service in run.services() {
+        let provider = connect(service, store).await?;
+        let live = Live::spinner("Taking it back");
+        remarks.extend(run.undo(provider.as_ref()).await?);
+        drop(live);
+    }
+    run.close()?;
+    for remark in remarks {
+        ui::warn(&remark);
+    }
+    ui::done("Undone");
+    Ok(true)
+}
+
+/// "5 minutes ago".
+fn ago(then: u64) -> String {
+    match net::unix().saturating_sub(then) {
+        0..=59 => "Just now".into(),
+        s @ 60..=3599 => format!("{} ago", count(s as usize / 60, "minute")),
+        s @ 3600..=86_399 => format!("{} ago", count(s as usize / 3600, "hour")),
+        s => format!("{} ago", count(s as usize / 86_400, "day")),
+    }
 }
 
 fn other(service: Service) -> Service {
     match service {
         Service::Spotify => Service::Deezer,
-        Service::Deezer => Service::Spotify,
+        _ => Service::Spotify,
     }
 }
 
-/// A playlist in the selection list.
-struct Row(Playlist);
+/// Something that can be converted.
+#[derive(Clone)]
+enum Thing {
+    Playlist(Playlist),
+    Library(Kind),
+}
 
-impl fmt::Display for Row {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let p = &self.0;
-        if p.liked {
-            return write!(f, "♥ {}", p.name);
+impl Thing {
+    fn name(&self) -> &str {
+        match self {
+            Thing::Playlist(p) => &p.name,
+            Thing::Library(kind) => library_name(*kind),
         }
-        write!(f, "{} · {} tracks{}", p.name, p.count, if p.owned { "" } else { " · followed" })
     }
 }
 
-async fn choose(cli: &Cli, source: &dyn Provider, mine: Vec<Playlist>) -> Result<Vec<Playlist>> {
-    let mut chosen = Vec::new();
-    if cli.liked {
-        chosen.push(Playlist::liked());
+/// How it looks in the selection list.
+impl fmt::Display for Thing {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Thing::Playlist(p) if p.liked => write!(f, "♥ {}", p.name),
+            Thing::Playlist(p) => {
+                write!(f, "{} · {}{}", p.name, count(p.count, "track"), if p.owned { "" } else { " · followed" })
+            }
+            Thing::Library(_) => write!(f, "★ {}", self.name()),
+        }
     }
-    for wanted in &cli.playlists {
-        chosen.push(match source.playlist_at(wanted).await? {
+}
+
+async fn choose(selection: &Selection, source: &dyn Provider, mine: Vec<Playlist>, library: bool) -> Result<Vec<Thing>> {
+    let all = selection.all || selection.everything;
+    let mut chosen = Vec::new();
+    if selection.liked || selection.everything {
+        chosen.push(Thing::Playlist(Playlist::liked()));
+    }
+    for (wanted, kind) in [(selection.albums, Kind::Album), (selection.artists, Kind::Artist)] {
+        if wanted || selection.everything {
+            chosen.push(Thing::Library(kind));
+        }
+    }
+    for wanted in &selection.playlists {
+        chosen.push(Thing::Playlist(match source.playlist_at(wanted).await? {
             Some(playlist) => playlist,
             None => by_name(wanted, &mine)?,
-        });
+        }));
     }
-    if cli.all {
-        chosen.extend(mine.iter().filter(|p| p.owned).cloned());
+    if all {
+        chosen.extend(mine.iter().filter(|p| p.owned).cloned().map(Thing::Playlist));
     }
-    if chosen.is_empty() && !cli.all {
+    if chosen.is_empty() && !all {
         if !ui::interactive() {
-            bail!("say which playlists: add links or names, --all or --liked");
+            bail!("say what to convert: add links or names, --all, --liked or --everything");
         }
-        let rows = std::iter::once(Playlist::liked()).chain(mine).map(Row).collect();
-        chosen = MultiSelect::new("Which playlists?", rows)
+        let mut rows = vec![Thing::Playlist(Playlist::liked())];
+        if library {
+            rows.extend([Thing::Library(Kind::Album), Thing::Library(Kind::Artist)]);
+        }
+        rows.extend(mine.into_iter().map(Thing::Playlist));
+        chosen = MultiSelect::new("What do you want to take along?", rows)
             .with_help_message("space to pick, → for all, type to search, enter to start")
             .with_page_size(12)
             .with_validator(MinLengthValidator::new(1).with_message("Pick at least one with space"))
             .with_formatter(&|picked| match picked {
-                [one] => one.value.0.name.clone(),
-                many => format!("{} playlists", many.len()),
+                [one] => one.value.name().to_string(),
+                many => format!("{} picked", many.len()),
             })
-            .prompt()?
-            .into_iter()
-            .map(|row| row.0)
-            .collect();
+            .prompt()?;
     }
-    let mut seen = std::collections::HashSet::new();
-    chosen.retain(|p| seen.insert(p.id.clone()));
+    let mut seen = HashSet::new();
+    chosen.retain(|t| match t {
+        Thing::Playlist(p) => seen.insert(p.id.clone()),
+        Thing::Library(_) => true,
+    });
     if chosen.is_empty() {
         bail!("there are no playlists to convert");
     }
@@ -266,217 +453,3 @@ fn by_name(wanted: &str, mine: &[Playlist]) -> Result<Playlist> {
     }
 }
 
-struct Job<'a> {
-    from: &'a dyn Provider,
-    target: Target<'a>,
-    ask: bool,
-    dry_run: bool,
-}
-
-impl Job<'_> {
-    async fn convert(&self, playlist: &Playlist, report: &mut Report) -> Result<()> {
-        let (from, to) = (self.from.service(), self.target.to.service());
-        let live = Live::spinner(&format!("Reading {}", bold(&playlist.name)));
-        let read = self.from.tracks(playlist).await?;
-        drop(live);
-        let tracks = read.tracks;
-
-        let tally = Arc::new(Tally::default());
-        let live = Live::bar(&bold(&playlist.name), tracks.len(), from, to, tally.clone());
-        let mut found = convert::find_all(&tracks, self.from, self.target.to, self.target.store, |track, outcome| {
-            let counter = if outcome.id().is_some() { &tally.found } else { &tally.open };
-            counter.fetch_add(1, Ordering::Relaxed);
-            live.step(1, &track.label());
-        })
-        .await?;
-        drop(live);
-        if self.ask {
-            self.review(playlist, &tracks, &mut found)?;
-        }
-
-        let picks: Vec<Pick> = tracks
-            .iter()
-            .zip(&found)
-            .filter_map(|(t, o)| Some(Pick { id: o.id()?.into(), isrc: t.isrc.clone() }))
-            .collect();
-        let matched = picks.len();
-        let mut parts = Vec::new();
-        let mut refused = Vec::new();
-        let mut targets = Vec::new();
-        if self.dry_run {
-            parts.push(format!("{matched} of {} found", tracks.len()));
-        } else {
-            let live = Live::bar(&bold(&playlist.name), matched, from, to, tally);
-            let written = self
-                .target
-                .write(playlist, self.from, picks, |n| live.step(n, &format!("Saving to {to}")))
-                .await?;
-            drop(live);
-            parts.push(format!("{} added", written.added));
-            for (n, what) in [(written.present, "already there"), (written.repeated, "repeated")] {
-                if n > 0 {
-                    parts.push(format!("{n} {what}"));
-                }
-            }
-            report.added += written.added;
-            refused = written.refused;
-            targets = written.targets;
-        }
-
-        let mut lost = 0;
-        for (track, outcome) in tracks.into_iter().zip(&found) {
-            let why = match outcome {
-                Outcome::Unsure(_) => "only similar tracks found",
-                Outcome::Missing => "not found",
-                Outcome::Exact(id) | Outcome::Close(id) if refused.contains(id) => "refused",
-                _ => continue,
-            };
-            lost += 1;
-            report.missing.push(Missing { playlist: playlist.name.clone(), track, why });
-        }
-        if lost > 0 {
-            parts.push(paint(&format!("{lost} left out"), (255, 190, 92)));
-        }
-        if read.skipped > 0 {
-            parts.push(format!("{} not music", read.skipped));
-        }
-        ui::done(&format!("{}  {}", bold(&playlist.name), parts.join(&dim(" · "))));
-        for id in targets {
-            println!("    {}", dim(&link(to, &id)));
-        }
-        Ok(())
-    }
-
-    /// Let the user decide on tracks that only have a similar match.
-    fn review(&self, playlist: &Playlist, tracks: &[Track], found: &mut [Outcome]) -> Result<()> {
-        let unsure = found.iter().filter(|o| matches!(o, Outcome::Unsure(_))).count();
-        if unsure == 0 {
-            return Ok(());
-        }
-        let question = format!("{}: {unsure} uncertain. Have a look?", playlist.name);
-        let help = "They might be live versions or covers. Say no to leave them out";
-        if !Confirm::new(&question).with_default(true).with_help_message(help).prompt()? {
-            return Ok(());
-        }
-        for (track, outcome) in tracks.iter().zip(found) {
-            let Outcome::Unsure(candidates) = outcome else { continue };
-            let mut options: Vec<Choice> = candidates.iter().cloned().map(|t| Choice(Some(t))).collect();
-            options.push(Choice(None));
-            let question = format!("{} ({}) is", track.label(), track.length());
-            let Some(Choice(Some(pick))) = Select::new(&question, options)
-                .with_help_message("enter to choose, esc to leave it out")
-                .prompt_skippable()?
-            else {
-                continue;
-            };
-            let known = Match { id: pick.id.clone(), exact: false };
-            self.target.store.remember(self.from.service(), &track.id, self.target.to.service(), known);
-            *outcome = Outcome::Close(pick.id);
-        }
-        Ok(())
-    }
-}
-
-struct Choice(Option<Track>);
-
-impl fmt::Display for Choice {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match &self.0 {
-            Some(track) => write!(f, "{} ({})", track.label(), track.length()),
-            None => f.write_str("None of these"),
-        }
-    }
-}
-
-fn link(service: Service, id: &str) -> String {
-    match service {
-        Service::Spotify => format!("https://open.spotify.com/playlist/{id}"),
-        Service::Deezer => format!("https://www.deezer.com/playlist/{id}"),
-    }
-}
-
-struct Missing {
-    playlist: String,
-    track: Track,
-    why: &'static str,
-}
-
-#[derive(Default)]
-struct Report {
-    added: usize,
-    failed: usize,
-    missing: Vec<Missing>,
-}
-
-impl Report {
-    fn print(&self, store: &Store, started: Instant, dry_run: bool) -> Result<()> {
-        const SHOWN: usize = 8;
-        if !self.missing.is_empty() {
-            println!("\n  {}", bold("Left out"));
-            for m in self.missing.iter().take(SHOWN) {
-                println!("   {} {} {}", paint("○", (255, 190, 92)), m.track.label(), dim(m.why));
-            }
-            if self.missing.len() > SHOWN {
-                println!("   {}", dim(&format!("and {} more", self.missing.len() - SHOWN)));
-            }
-            println!("   {}", dim(&format!("Full list: {}", self.save(store)?.display())));
-        }
-        let seconds = started.elapsed().as_secs();
-        println!();
-        if dry_run {
-            ui::note("Dry run: nothing was changed");
-        } else if self.failed == 0 {
-            let what = match self.added {
-                0 => "Nothing new to add".to_string(),
-                1 => "1 track added".to_string(),
-                n => format!("{n} tracks added"),
-            };
-            ui::done(&format!("{} {}", bold(&what), dim(&format!("in {}m {:02}s", seconds / 60, seconds % 60))));
-        }
-        Ok(())
-    }
-
-    fn save(&self, store: &Store) -> Result<PathBuf> {
-        let dir = store.dir().join("reports");
-        let path = dir.join(format!("left-out-{}.csv", net::unix()));
-        // The mark at the start makes Excel read accents correctly.
-        let mut csv = String::from("\u{feff}playlist,artist,title,isrc,reason\n");
-        for m in &self.missing {
-            let cells = [
-                &m.playlist,
-                &m.track.artists.join(", "),
-                &m.track.title,
-                m.track.isrc.as_deref().unwrap_or_default(),
-                m.why,
-            ];
-            csv.push_str(&cells.map(csv_cell).join(","));
-            csv.push('\n');
-        }
-        std::fs::create_dir_all(&dir)
-            .and_then(|()| std::fs::write(&path, csv))
-            .with_context(|| format!("could not save {}", path.display()))?;
-        Ok(path)
-    }
-}
-
-/// Names come from other people. A leading quote keeps spreadsheets from running
-/// one that looks like a formula. Excel splits on semicolons in many countries, so
-/// those go too: otherwise the rest of a name could become a cell of its own.
-fn csv_cell(text: &str) -> String {
-    let text = text.replace([';', '\t', '\r', '\n'], ",");
-    let formula = text.trim_start().starts_with(['=', '+', '-', '@', '＝', '＋', '－', '＠']);
-    format!("\"{}{}\"", if formula { "'" } else { "" }, text.replace('"', "\"\""))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::csv_cell;
-
-    #[test]
-    fn csv_cells_are_inert() {
-        assert_eq!(csv_cell("say \"hi\", ok"), "\"say \"\"hi\"\", ok\"");
-        assert_eq!(csv_cell("=HYPERLINK(1)"), "\"'=HYPERLINK(1)\"");
-        assert_eq!(csv_cell(" @cmd"), "\"' @cmd\"");
-        assert_eq!(csv_cell("x;=1+1;y"), "\"x,=1+1,y\"");
-    }
-}

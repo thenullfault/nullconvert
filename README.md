@@ -42,14 +42,22 @@ Treat the `arl` like a password.
 nullconvert deezer spotify                       # the other way around
 nullconvert spotify deezer "Road trip" "Gym"     # by name
 nullconvert spotify deezer https://open.spotify.com/playlist/...
-nullconvert spotify deezer --all --liked         # everything
+nullconvert spotify deezer --everything          # playlists, liked songs, albums and artists
 nullconvert spotify deezer --all --dry-run       # only look, change nothing
+
+nullconvert undo                                 # take back the last run
+nullconvert history                              # what earlier runs changed
+
+nullconvert export spotify --all -o backup       # save playlists as CSV (or -f json, -f m3u)
+nullconvert import deezer songs.csv              # turn files into playlists
 ```
 
 | Option | |
 |---|---|
 | `-a`, `--all` | All your own playlists |
 | `-l`, `--liked` | Your liked songs (they become liked songs on the other side) |
+| `--albums`, `--artists` | Your saved albums, the artists you follow |
+| `-e`, `--everything` | All of the above |
 | `-n`, `--new` | Make new playlists instead of updating the ones from an earlier run |
 | `-p`, `--public` | Make new playlists public |
 | `-d`, `--dry-run` | Only show what would be found |
@@ -57,6 +65,12 @@ nullconvert spotify deezer --all --dry-run       # only look, change nothing
 | `--no-animation` | No logo animation |
 
 `nullconvert login <service>` signs in again, `nullconvert logout <service>` forgets a login.
+
+**Undo** only removes what nullconvert added. A playlist you added songs to yourself is kept.
+
+**Import** reads CSV (also from Exportify, Soundiiz and TuneMyMusic), JSON, M3U, and text files with `Artist - Title` lines.
+
+**Covers** are copied to Spotify. Deezer has no known way to set them.
 
 For scripts, `NULLCONVERT_DEEZER_ARL` replaces the saved Deezer login and `NULLCONVERT_HOME` changes where data is kept.
 

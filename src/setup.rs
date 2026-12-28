@@ -50,7 +50,11 @@ async fn try_saved(service: Service, store: &Store) -> Result<Option<Box<dyn Pro
     let saved = store.credentials();
     let _live = Live::spinner(&format!("Connecting to {}", brand(service)));
     Ok(match service {
+        Service::File => None,
         Service::Spotify => match (saved.spotify_client_id, saved.spotify) {
+            (_, Some(token)) if spotify::outdated(&token) => {
+                return Err(Stop::Auth("This version can do more, so Spotify has to ask for your permission once more".into()).into());
+            }
             (Some(id), Some(token)) => Some(Box::new(Spotify::connect(hosts(), id, token, store).await?)),
             _ => None,
         },
@@ -65,6 +69,7 @@ pub async fn login(service: Service, store: &Store) -> Result<Box<dyn Provider +
     match service {
         Service::Spotify => login_spotify(store).await,
         Service::Deezer => login_deezer(store).await,
+        Service::File => bail!("files need no login"),
     }
 }
 

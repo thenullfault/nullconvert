@@ -16,7 +16,7 @@ use reqwest::{Client, Url};
 use serde_json::{Value, json};
 use tokio::sync::RwLock;
 
-use crate::model::{Playlist, Service, Track, clean, clean_isrc};
+use crate::model::{Item, Kind, Playlist, Service, Track, clean, clean_isrc};
 use crate::net::{Gate, Stop, send};
 use crate::provider::{Provider, Tracks};
 
@@ -144,6 +144,31 @@ impl Deezer {
         Ok(body["results"].take())
     }
 
+    /// Ask the public API. `None` when it doesn't know, or isn't there anymore.
+    async fn public(&self, path: &str) -> Option<Value> {
+        for _ in 0..5 {
+            if self.api_gone.load(Ordering::Relaxed) {
+                return None;
+            }
+            let url = format!("{}/{path}", self.api);
+            let reply = match send(&self.api_gate, "Deezer", true, || self.plain.get(&url)).await {
+                Ok(r) if r.status().is_success() => r.json::<Value>().await.ok(),
+                _ => None,
+            };
+            let Some(found) = reply else {
+                self.api_gone.store(true, Ordering::Relaxed);
+                return None;
+            };
+            match found["error"]["code"].as_i64() {
+                // Too many requests, sent as a normal reply.
+                Some(4) => self.api_gate.pause(Duration::from_secs(5)),
+                Some(_) => return None,
+                None => return Some(found),
+            }
+        }
+        None
+    }
+
     async fn info(&self, id: &str) -> Result<Playlist> {
         let page = self
             .read("deezer.pagePlaylist", json!({"playlist_id": id, "lang": "en", "nb": 0, "start": 0, "tab": 0, "header": true}))
@@ -161,6 +186,7 @@ impl Deezer {
             description: clean(&text(&v["DESCRIPTION"])),
             count: text(&v["NB_SONG"]).parse().unwrap_or(0),
             owned: text(&v["PARENT_USER_ID"]) == self.user_id,
+            cover: picture(v),
         })
     }
 
@@ -191,6 +217,43 @@ fn accepted(result: Result<Value>) -> Result<bool> {
     }
 }
 
+/// The address of a playlist's picture.
+fn picture(v: &Value) -> Option<String> {
+    let id = text(&v["PLAYLIST_PICTURE"]);
+    let kind = Some(text(&v["PICTURE_TYPE"])).filter(|k| !k.is_empty()).unwrap_or("playlist".into());
+    let plain = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric());
+    (plain(&id) && plain(&kind))
+        .then(|| format!("https://cdn-images.dzcdn.net/images/{kind}/{id}/500x500-000000-80-0-0.jpg"))
+}
+
+fn names(list: &Value, single: &Value) -> Vec<String> {
+    let mut names: Vec<String> = list
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|a| clean(&text(&a["ART_NAME"])))
+        .filter(|a| !a.is_empty())
+        .collect();
+    if names.is_empty() {
+        names.push(clean(&text(single)));
+    }
+    names
+}
+
+fn gateway_item(kind: Kind, v: &Value) -> Option<Item> {
+    let item = match kind {
+        Kind::Album => Item {
+            id: text(&v["ALB_ID"]),
+            name: clean(&text(&v["ALB_TITLE"])),
+            artists: names(&v["ARTISTS"], &v["ART_NAME"]),
+            upc: None,
+            size: text(&v["NUMBER_TRACK"]).parse().unwrap_or(0),
+        },
+        Kind::Artist => Item { id: text(&v["ART_ID"]), name: clean(&text(&v["ART_NAME"])), ..Item::default() },
+    };
+    (!item.id.is_empty()).then_some(item)
+}
+
 /// The gateway mixes strings and numbers freely.
 fn text(v: &Value) -> String {
     match v {
@@ -206,22 +269,13 @@ fn gateway_track(v: &Value) -> Track {
     if !version.is_empty() && !title.contains(&version) {
         title = format!("{title} {version}");
     }
-    let mut artists: Vec<String> = v["ARTISTS"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .map(|a| clean(&text(&a["ART_NAME"])))
-        .filter(|a| !a.is_empty())
-        .collect();
-    if artists.is_empty() {
-        artists.push(clean(&text(&v["ART_NAME"])));
-    }
     let id = text(&v["SNG_ID"]);
     Track {
         // Negative ids are the user's own uploads: tags only.
         id: if id.starts_with('-') { String::new() } else { id },
         title: clean(&title),
-        artists,
+        artists: names(&v["ARTISTS"], &v["ART_NAME"]),
+        album: clean(&text(&v["ALB_TITLE"])),
         duration_ms: text(&v["DURATION"]).parse::<u64>().unwrap_or(0) * 1000,
         isrc: clean_isrc(v["ISRC"].as_str()),
     }
@@ -238,6 +292,7 @@ fn api_track(v: &Value) -> Option<Track> {
         id,
         title: clean(&text(&v["title"])),
         artists,
+        album: clean(&text(&v["album"]["title"])),
         duration_ms: v["duration"].as_u64().unwrap_or(0) * 1000,
         isrc: clean_isrc(v["isrc"].as_str()),
     })
@@ -311,27 +366,8 @@ impl Provider for Deezer {
     }
 
     async fn by_isrc(&self, isrc: &str) -> Result<Vec<Track>> {
-        for _ in 0..5 {
-            if self.api_gone.load(Ordering::Relaxed) {
-                break;
-            }
-            let url = format!("{}/track/isrc:{isrc}", self.api);
-            let reply = match send(&self.api_gate, "Deezer", true, || self.plain.get(&url)).await {
-                Ok(r) if r.status().is_success() => r.json::<Value>().await.ok(),
-                _ => None,
-            };
-            let Some(track) = reply else {
-                self.api_gone.store(true, Ordering::Relaxed);
-                break;
-            };
-            match track["error"]["code"].as_i64() {
-                // Too many requests, sent as a normal reply.
-                Some(4) => self.api_gate.pause(Duration::from_secs(5)),
-                Some(_) => break,
-                None => return Ok(api_track(&track).into_iter().collect()),
-            }
-        }
-        Ok(Vec::new())
+        let found = self.public(&format!("track/isrc:{isrc}")).await;
+        Ok(found.as_ref().and_then(api_track).into_iter().collect())
     }
 
     async fn search(&self, title: &str, artist: &str) -> Result<Vec<Track>> {
@@ -367,6 +403,84 @@ impl Provider for Deezer {
             }
         }
         Ok(refused)
+    }
+
+    async fn remove(&self, playlist_id: &str, ids: &[String]) -> Result<()> {
+        let songs: Vec<Value> = ids.iter().map(|id| json!([id, 0])).collect();
+        self.write("playlist.deleteSongs", json!({"playlist_id": playlist_id, "songs": songs})).await?;
+        Ok(())
+    }
+
+    async fn delete(&self, playlist_id: &str) -> Result<()> {
+        self.write("playlist.delete", json!({"playlist_id": playlist_id})).await?;
+        Ok(())
+    }
+
+    async fn unlike(&self, ids: &[String]) -> Result<()> {
+        for id in ids {
+            self.write("favorite_song.remove", json!({"SNG_ID": id})).await?;
+        }
+        Ok(())
+    }
+
+    async fn library(&self, kind: Kind) -> Result<Vec<Item>> {
+        let tab = match kind {
+            Kind::Album => "albums",
+            Kind::Artist => "artists",
+        };
+        let page = self
+            .read("deezer.pageProfile", json!({"USER_ID": self.user_id, "tab": tab, "nb": 10_000}))
+            .await?;
+        let list = page["TAB"][tab]["data"].as_array().with_context(|| format!("Deezer didn't return your {tab}"))?;
+        Ok(list.iter().filter_map(|v| gateway_item(kind, v)).collect())
+    }
+
+    async fn lookup(&self, kind: Kind, item: &Item) -> Result<Vec<Item>> {
+        let (output, query) = match kind {
+            Kind::Album => ("ALBUM", format!("{} {}", item.artists.first().map_or("", String::as_str), item.name)),
+            Kind::Artist => ("ARTIST", item.name.clone()),
+        };
+        let mut found = Vec::new();
+        if let Some(upc) = &item.upc
+            && let Some(album) = self.public(&format!("album/upc:{upc}")).await
+        {
+            found.push(Item {
+                id: text(&album["id"]),
+                name: clean(&text(&album["title"])),
+                artists: vec![clean(&text(&album["artist"]["name"]))],
+                upc: item.upc.clone(),
+                size: album["nb_tracks"].as_u64().unwrap_or(0) as usize,
+            });
+            return Ok(found);
+        }
+        let args = json!({"query": query.trim(), "filter": "ALL", "output": output, "start": 0, "nb": 20});
+        let page = self.read("search.music", args).await?;
+        found.extend(page["data"].as_array().into_iter().flatten().filter_map(|v| gateway_item(kind, v)));
+        Ok(found)
+    }
+
+    async fn save(&self, kind: Kind, ids: &[String]) -> Result<Vec<String>> {
+        let mut refused = Vec::new();
+        for id in ids {
+            let result = match kind {
+                Kind::Album => self.write("album.addFavorite", json!({"ALB_ID": id})).await,
+                Kind::Artist => self.write("artist.addFavorite", json!({"ART_ID": id})).await,
+            };
+            if !accepted(result)? {
+                refused.push(id.clone());
+            }
+        }
+        Ok(refused)
+    }
+
+    async fn unsave(&self, kind: Kind, ids: &[String]) -> Result<()> {
+        for id in ids {
+            match kind {
+                Kind::Album => self.write("album.deleteFavorite", json!({"ALB_ID": id})).await?,
+                Kind::Artist => self.write("artist.deleteFavorite", json!({"ART_ID": id})).await?,
+            };
+        }
+        Ok(())
     }
 
     async fn like(&self, ids: &[String]) -> Result<Vec<String>> {

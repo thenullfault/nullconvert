@@ -1,20 +1,49 @@
 use std::fmt;
 
 use clap::ValueEnum;
+use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, ValueEnum)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, ValueEnum, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Service {
     Spotify,
     Deezer,
+    /// Playlists in files on this computer.
+    #[value(skip)]
+    File,
+}
+
+/// Things in a library besides songs and playlists.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Kind {
+    Album,
+    Artist,
+}
+
+/// A saved album or followed artist.
+#[derive(Clone, Debug, Default)]
+pub struct Item {
+    pub id: String,
+    /// Album title or artist name.
+    pub name: String,
+    /// Of an album.
+    pub artists: Vec<String>,
+    /// The barcode that identifies a release.
+    pub upc: Option<String>,
+    /// Number of tracks, 0 when unknown.
+    pub size: usize,
 }
 
 impl Service {
+    /// The ones to choose from.
     pub const ALL: [Service; 2] = [Service::Spotify, Service::Deezer];
 
     pub fn slug(self) -> &'static str {
         match self {
             Service::Spotify => "spotify",
             Service::Deezer => "deezer",
+            Service::File => "file",
         }
     }
 
@@ -23,6 +52,7 @@ impl Service {
         match self {
             Service::Spotify => (30, 215, 96),
             Service::Deezer => (162, 56, 255),
+            Service::File => (255, 190, 92),
         }
     }
 }
@@ -32,6 +62,7 @@ impl fmt::Display for Service {
         f.write_str(match self {
             Service::Spotify => "Spotify",
             Service::Deezer => "Deezer",
+            Service::File => "File",
         })
     }
 }
@@ -42,6 +73,7 @@ pub struct Track {
     pub id: String,
     pub title: String,
     pub artists: Vec<String>,
+    pub album: String,
     /// 0 when unknown.
     pub duration_ms: u64,
     pub isrc: Option<String>,
@@ -70,17 +102,25 @@ pub struct Playlist {
     pub owned: bool,
     /// The account's liked songs rather than a real playlist.
     pub liked: bool,
+    /// Address of the cover image.
+    pub cover: Option<String>,
 }
 
 impl Playlist {
     pub fn liked() -> Self {
+        Playlist { name: "Liked songs".into(), liked: true, ..Playlist::with_id("liked") }
+    }
+
+    /// Just enough to ask a service for its tracks.
+    pub fn with_id(id: &str) -> Self {
         Playlist {
-            id: "liked".into(),
-            name: "Liked songs".into(),
+            id: id.into(),
+            name: String::new(),
             description: String::new(),
             count: 0,
             owned: true,
-            liked: true,
+            liked: false,
+            cover: None,
         }
     }
 }

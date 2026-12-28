@@ -13,7 +13,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::Mutex;
 
-use crate::model::{Playlist, Service, Track, clean, clean_isrc};
+use crate::model::{Item, Kind, Playlist, Service, Track, clean, clean_isrc};
 use crate::net::{Gate, Stop, send, unix};
 use crate::provider::{Provider, Tracks};
 use crate::store::{SpotifyToken, Store};
@@ -21,7 +21,8 @@ use crate::store::{SpotifyToken, Store};
 pub const REDIRECT: &str = "http://127.0.0.1:8898/callback";
 const PORT: u16 = 8898;
 const SCOPES: &str = "playlist-read-private playlist-read-collaborative playlist-modify-public \
-                      playlist-modify-private user-library-read user-library-modify";
+                      playlist-modify-private user-library-read user-library-modify user-follow-read \
+                      user-follow-modify ugc-image-upload";
 const LOGIN_TIMEOUT: Duration = Duration::from_secs(300);
 
 pub struct Hosts {
@@ -86,7 +87,7 @@ pub async fn login(hosts: &Hosts, client_id: &str, show: impl FnOnce(&str)) -> R
         ("client_id", client_id),
         ("code_verifier", &verifier),
     ];
-    request_token(&client()?, &Gate::new(0), hosts, &form, "").await
+    request_token(&client()?, &Gate::new(0), hosts, &form, &SpotifyToken::default()).await
 }
 
 async fn wait_for_code(listener: &TcpListener, state: &str) -> Result<String> {
@@ -146,7 +147,7 @@ async fn request_token(
     gate: &Gate,
     hosts: &Hosts,
     form: &[(&str, &str)],
-    old_refresh: &str,
+    old: &SpotifyToken,
 ) -> Result<SpotifyToken> {
     let url = format!("{}/api/token", hosts.accounts);
     // Not repeatable: codes and refresh tokens can be single-use.
@@ -161,7 +162,8 @@ async fn request_token(
     Ok(SpotifyToken {
         access: access.into(),
         // Only sent when it changes.
-        refresh: body["refresh_token"].as_str().unwrap_or(old_refresh).into(),
+        refresh: body["refresh_token"].as_str().unwrap_or(&old.refresh).into(),
+        scope: body["scope"].as_str().unwrap_or(&old.scope).into(),
         expires_at: unix() + body["expires_in"].as_u64().unwrap_or(3600),
     })
 }
@@ -175,6 +177,12 @@ pub struct Spotify<'a> {
     gate: Gate,
     user_id: String,
     name: String,
+}
+
+/// Whether a login from an older version lacks permissions that are needed now.
+pub fn outdated(token: &SpotifyToken) -> bool {
+    let granted: Vec<&str> = token.scope.split(' ').collect();
+    SCOPES.split_whitespace().any(|s| !granted.contains(&s))
 }
 
 impl<'a> Spotify<'a> {
@@ -199,13 +207,13 @@ impl<'a> Spotify<'a> {
     async fn token(&self, rejected: Option<&str>) -> Result<String> {
         let mut token = self.token.lock().await;
         if token.expires_at < unix() + 60 || rejected == Some(token.access.as_str()) {
-            let refresh = token.refresh.clone();
+            let old = token.clone();
             let form = [
                 ("grant_type", "refresh_token"),
-                ("refresh_token", refresh.as_str()),
+                ("refresh_token", old.refresh.as_str()),
                 ("client_id", self.client_id.as_str()),
             ];
-            *token = request_token(&self.http, &self.gate, &self.hosts, &form, &refresh).await?;
+            *token = request_token(&self.http, &self.gate, &self.hosts, &form, &old).await?;
             // The old refresh token may be dead now, so save right away.
             self.store.edit_credentials(|c| c.spotify = Some(token.clone()))?;
         }
@@ -226,7 +234,7 @@ impl<'a> Spotify<'a> {
                 let mut request = self.http.request(method.clone(), &url).bearer_auth(&token).query(query);
                 if let Some(body) = &body {
                     request = request.json(body);
-                } else if method == Method::PUT {
+                } else if method != Method::GET {
                     request = request.header("content-length", 0);
                 }
                 request
@@ -287,7 +295,25 @@ impl<'a> Spotify<'a> {
             count: count.unwrap_or(0) as usize,
             owned: v["owner"]["id"] == self.user_id.as_str(),
             liked: false,
+            cover: v["images"][0]["url"].as_str().map(String::from),
         })
+    }
+
+    async fn library_call(&self, method: Method, kind: &str, ids: &[String]) -> Result<()> {
+        let uris: Vec<_> = ids.iter().map(|id| format!("spotify:{kind}:{id}")).collect();
+        self.request(method, "/me/library", &[("uris", &uris.join(","))], None).await?;
+        Ok(())
+    }
+
+    /// Search for anything but tracks.
+    async fn find_items(&self, kind: Kind, query: &str) -> Result<Vec<Item>> {
+        let (one, many) = names(kind);
+        let query: String = query.chars().take(250).collect();
+        match self.get("/search", &[("q", &query), ("type", one), ("limit", "10")]).await {
+            Ok(page) => Ok(page[many]["items"].as_array().into_iter().flatten().filter_map(item).collect()),
+            Err(e) if e.downcast_ref::<Failed>().is_some_and(|f| f.status.is_client_error()) => Ok(Vec::new()),
+            Err(e) => Err(e),
+        }
     }
 
     async fn find(&self, query: &str) -> Result<Vec<Track>> {
@@ -302,6 +328,24 @@ impl<'a> Spotify<'a> {
             Err(e) => Err(e),
         }
     }
+}
+
+fn names(kind: Kind) -> (&'static str, &'static str) {
+    match kind {
+        Kind::Album => ("album", "albums"),
+        Kind::Artist => ("artist", "artists"),
+    }
+}
+
+fn item(v: &Value) -> Option<Item> {
+    Some(Item {
+        id: v["id"].as_str()?.into(),
+        name: string(&v["name"]),
+        artists: v["artists"].as_array().into_iter().flatten().map(|a| string(&a["name"])).collect(),
+        // Written with a varying number of zeros in front.
+        upc: v["external_ids"]["upc"].as_str().map(|u| u.trim_start_matches('0').to_string()).filter(|u| !u.is_empty()),
+        size: v["total_tracks"].as_u64().unwrap_or(0) as usize,
+    })
 }
 
 #[derive(Debug)]
@@ -349,6 +393,7 @@ fn track(v: &Value) -> Option<Track> {
             .map(|a| string(&a["name"]))
             .filter(|a| !a.is_empty())
             .collect(),
+        album: string(&v["album"]["name"]),
         duration_ms: v["duration_ms"].as_u64().unwrap_or(0),
         isrc: clean_isrc(v["external_ids"]["isrc"].as_str()),
     })
@@ -404,7 +449,7 @@ impl Provider for Spotify<'_> {
         let entries = if playlist.liked {
             self.all("/me/tracks", 50, None).await?
         } else {
-            let fields = "next,items(item(id,type,name,duration_ms,is_local,artists(name),external_ids))";
+            let fields = "next,items(item(id,type,name,duration_ms,is_local,artists(name),album(name),external_ids))";
             self.all(&format!("/playlists/{}/items", playlist.id), 100, Some(fields)).await?
         };
         // Liked songs still use the older field name.
@@ -445,9 +490,85 @@ impl Provider for Spotify<'_> {
     }
 
     async fn like(&self, ids: &[String]) -> Result<Vec<String>> {
-        let uris: Vec<_> = ids.iter().map(|id| format!("spotify:track:{id}")).collect();
-        self.request(Method::PUT, "/me/library", &[("uris", &uris.join(","))], None).await?;
+        self.library_call(Method::PUT, "track", ids).await?;
         Ok(Vec::new())
+    }
+
+    async fn unlike(&self, ids: &[String]) -> Result<()> {
+        self.library_call(Method::DELETE, "track", ids).await
+    }
+
+    async fn remove(&self, playlist_id: &str, ids: &[String]) -> Result<()> {
+        let items: Vec<_> = ids.iter().map(|id| json!({"uri": format!("spotify:track:{id}")})).collect();
+        let path = format!("/playlists/{playlist_id}/items");
+        self.request(Method::DELETE, &path, &[], Some(json!({"items": items}))).await?;
+        Ok(())
+    }
+
+    async fn delete(&self, playlist_id: &str) -> Result<()> {
+        self.library_call(Method::DELETE, "playlist", &[playlist_id.to_string()]).await
+    }
+
+    async fn set_cover(&self, playlist_id: &str, jpeg: &[u8]) -> Result<bool> {
+        let image = base64::engine::general_purpose::STANDARD.encode(jpeg);
+        if image.len() > 256 * 1024 {
+            return Ok(false);
+        }
+        let url = format!("{}/playlists/{playlist_id}/images", self.hosts.api);
+        let token = self.token(None).await?;
+        let response = send(&self.gate, "Spotify", true, || {
+            self.http.put(&url).bearer_auth(&token).header("content-type", "image/jpeg").body(image.clone())
+        })
+        .await?;
+        Ok(response.status().is_success())
+    }
+
+    async fn library(&self, kind: Kind) -> Result<Vec<Item>> {
+        if kind == Kind::Album {
+            let list = self.all("/me/albums", 50, None).await?;
+            return Ok(list.iter().filter_map(|e| item(&e["album"])).collect());
+        }
+        let mut found = Vec::new();
+        let mut after = String::new();
+        loop {
+            let mut query = vec![("type", "artist"), ("limit", "50")];
+            if !after.is_empty() {
+                query.push(("after", &after));
+            }
+            let page = self.get("/me/following", &query).await?;
+            let artists = &page["artists"];
+            found.extend(artists["items"].as_array().into_iter().flatten().filter_map(item));
+            match artists["cursors"]["after"].as_str() {
+                Some(next) if next != after => after = next.into(),
+                _ => return Ok(found),
+            }
+        }
+    }
+
+    async fn lookup(&self, kind: Kind, item: &Item) -> Result<Vec<Item>> {
+        let bare = |s: &str| s.replace('"', " ");
+        if kind == Kind::Artist {
+            return self.find_items(kind, &format!("artist:\"{}\"", bare(&item.name))).await;
+        }
+        if let Some(upc) = &item.upc {
+            let mut found = self.find_items(kind, &format!("upc:{upc}")).await?;
+            if !found.is_empty() {
+                found.iter_mut().for_each(|f| f.upc = Some(upc.clone()));
+                return Ok(found);
+            }
+        }
+        let artist = item.artists.first().map_or("", String::as_str);
+        let title = crate::matcher::core_title(&item.name);
+        self.find_items(kind, &format!("album:\"{}\" artist:\"{}\"", bare(&title), bare(artist))).await
+    }
+
+    async fn save(&self, kind: Kind, ids: &[String]) -> Result<Vec<String>> {
+        self.library_call(Method::PUT, names(kind).0, ids).await?;
+        Ok(Vec::new())
+    }
+
+    async fn unsave(&self, kind: Kind, ids: &[String]) -> Result<()> {
+        self.library_call(Method::DELETE, names(kind).0, ids).await
     }
 }
 

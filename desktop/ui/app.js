@@ -178,8 +178,10 @@ function footer() {
   const visible = rows.filter(r => r.name.toLowerCase().includes($('search').value.trim().toLowerCase()))
   $('all').textContent = visible.length && visible.every(r => r.picked) ? 'Select none' : 'Select all'
   for (const control of [from, to, $('swap'), $('all'), $('undo'), $('public')]) control.disabled = busy
-  const exposes = about[to.value]?.exposes
-  $('public-label').hidden = !!exposes
+  const exposes = !!about[to.value]?.exposes
+  $('public-label').hidden = exposes
+  $('exposed').hidden = !exposes
+  $('exposed').textContent = `${names[to.value]} has no private playlists: anyone with the link can open the new ones.`
 }
 
 async function move(which) {
@@ -188,7 +190,7 @@ async function move(which) {
   who(); draw()
   let failed
   try {
-    await invoke('convert', { from: from.value, to: to.value, ids: which.map(r => r.id), public: $('public').checked })
+    await invoke('convert', { from: from.value, to: to.value, ids: which.map(r => r.id), public: !about[to.value]?.exposes && $('public').checked })
   } catch (e) { failed = e }
   busy = false
   for (const row of rows) { row.now = null; row.waiting = false; if (row.result && !row.result.error) row.picked = false }
@@ -209,7 +211,13 @@ listen('moved', ({ payload }) => {
   const row = rows.find(r => r.id === payload.id)
   if (row) { row.now = null; row.result = payload; progress(row); outcome(row) }
 })
-listen('warning', ({ payload }) => notice(payload))
+// These stay until they're closed: nothing else may hide them.
+listen('warning', ({ payload }) => {
+  const text = payload.replace(/[^.!?]$/, '$&.')
+  if ([...$('warnings').children].some(w => w.firstChild.textContent === text)) return
+  const warning = el('div', { className: 'warning' }, el('span', { textContent: text }), el('button', { className: 'link', textContent: 'Close', onclick: () => warning.remove() }))
+  $('warnings').append(warning)
+})
 
 $('go').onclick = () => busy ? invoke('cancel') : move(rows.filter(r => r.picked))
 $('search').oninput = () => draw()

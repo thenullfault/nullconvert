@@ -15,6 +15,7 @@
   <div class="who"><p id="from-who"></p><button type="button" id="swap">Swap them</button><p id="to-who"></p></div>
 </header>
 
+<div id="warnings" role="alert"></div>
 <main>
   <div id="notice" role="status" hidden></div>
   <div class="tools" id="tools" hidden>
@@ -27,6 +28,7 @@
 
 <footer>
   <label id="public-label"><input type="checkbox" id="public"> Make new playlists public</label>
+  <p id="exposed" hidden></p>
   <button type="button" id="undo" hidden>Undo last move</button>
   <button type="button" class="main" id="go" disabled>Move playlists</button>
 </footer>

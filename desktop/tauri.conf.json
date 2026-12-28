@@ -1,0 +1,21 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "nullconvert",
+  "identifier": "io.github.thenullfault.nullconvert",
+  "build": { "frontendDist": "ui" },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [{ "title": "nullconvert", "width": 980, "height": 820, "minWidth": 420, "minHeight": 520, "backgroundColor": "#e4e2f0" }],
+    "security": { "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost; base-uri 'none'; form-action 'none'" }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis", "dmg", "app", "appimage", "deb"],
+    "category": "Music",
+    "license": "MIT",
+    "shortDescription": "Move playlists between music services",
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"],
+    "macOS": { "signingIdentity": "-", "minimumSystemVersion": "11.0" },
+    "windows": { "nsis": { "installMode": "currentUser" } }
+  }
+}

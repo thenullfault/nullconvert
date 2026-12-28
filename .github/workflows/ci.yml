@@ -32,3 +32,11 @@ jobs:
           "$RUNNER_TEMP/zig/bin/pip" install --require-hashes --only-binary :all: --no-deps -r .github/zig-requirements.txt
           echo "$RUNNER_TEMP/zig/bin" >> "$GITHUB_PATH"
       - run: cargo zigbuild --locked --tests --target aarch64-apple-darwin
+  app:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev librsvg2-dev
+      - run: cargo clippy --locked --manifest-path desktop/Cargo.toml -- -D warnings

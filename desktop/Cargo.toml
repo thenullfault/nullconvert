@@ -1,0 +1,29 @@
+[package]
+name = "nullconvert-desktop"
+version = "0.9.0"
+edition = "2024"
+rust-version = "1.89"
+description = "nullconvert with windows and buttons"
+license = "MIT"
+publish = false
+
+# On its own, so building the command doesn't need any of this.
+[workspace]
+
+[build-dependencies]
+tauri-build = "2"
+
+[dependencies]
+anyhow = "1"
+nullconvert = { path = ".." }
+open = "5"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tauri = "2"
+tauri-plugin-single-instance = "2"
+tokio = { version = "1", features = ["macros", "rt", "sync", "time"] }
+
+[profile.release]
+lto = "thin"
+codegen-units = 4
+strip = true

@@ -36,6 +36,21 @@ Later on, `nullconvert update` gets you the newest version.
 
 For tab completion, add the output of `nullconvert completions bash` (or `zsh`, `fish`, `powershell`, `elvish`) to your shell's startup file.
 
+## The app
+
+Rather have a window with buttons? The app moves playlists, liked songs, albums and artists, and can undo it. It shares its logins and history
+with the command.
+
+- **Windows**: [nullconvert-app.exe](https://github.com/thenullfault/nullconvert/releases/latest/download/nullconvert-app.exe)
+- **macOS**: [nullconvert-app.dmg](https://github.com/thenullfault/nullconvert/releases/latest/download/nullconvert-app.dmg)
+- **Linux**: [nullconvert-app.AppImage](https://github.com/thenullfault/nullconvert/releases/latest/download/nullconvert-app.AppImage)
+  or [nullconvert-app.deb](https://github.com/thenullfault/nullconvert/releases/latest/download/nullconvert-app.deb)
+
+It isn't signed with a paid certificate, so your system warns about it the first time. On Windows, choose **More info › Run anyway**. On macOS,
+try to open it, then go to **System Settings › Privacy & Security** and choose **Open Anyway**.
+
+The app is in English, and doesn't do Apple Music, syncing or smart playlists: use the command for those. It doesn't update itself yet.
+
 ## Signing in
 
 You do this once per service. nullconvert walks you through it.

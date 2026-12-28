@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>nullconvert</title>
+<link rel="stylesheet" href="style.css">
+
+<header>
+  <h1>
+    <span>Move from</span>
+    <span class="slot" id="from-slot"><select id="from" aria-label="Move from"></select><b></b></span>
+    <span>to</span>
+    <span class="slot" id="to-slot"><select id="to" aria-label="Move to"></select><b></b></span>
+  </h1>
+  <div class="who"><p id="from-who"></p><button type="button" id="swap">Swap them</button><p id="to-who"></p></div>
+</header>
+
+<main>
+  <div id="notice" role="status" hidden></div>
+  <div class="tools" id="tools" hidden>
+    <input type="search" id="search" placeholder="Search your playlists" aria-label="Search your playlists">
+    <button type="button" id="all">Select all</button>
+  </div>
+  <ul id="list"></ul>
+  <p id="empty" hidden></p>
+</main>
+
+<footer>
+  <label id="public-label"><input type="checkbox" id="public"> Make new playlists public</label>
+  <button type="button" id="undo" hidden>Undo last move</button>
+  <button type="button" class="main" id="go" disabled>Move playlists</button>
+</footer>
+
+<dialog id="login" aria-labelledby="login-title">
+  <form method="dialog">
+    <h2 id="login-title"></h2>
+    <ol id="steps"></ol>
+    <p class="soft" id="login-note"></p>
+    <div id="secret-row"><label for="secret" id="secret-label"></label><input id="secret" autocomplete="off" spellcheck="false"></div>
+    <p id="login-problem" role="alert"></p>
+    <p id="approve" hidden></p>
+    <div class="buttons"><button type="button" id="guide">See it with pictures</button><button type="button" id="login-stop">Cancel</button><button type="submit" class="main" id="login-go">Sign in</button></div>
+  </form>
+</dialog>
+
+<dialog id="sure" aria-labelledby="sure-title">
+  <form method="dialog">
+    <h2 id="sure-title">Take back the last move?</h2>
+    <p id="sure-text"></p>
+    <div class="buttons"><button value="no">Keep it</button><button value="yes" class="main">Undo it</button></div>
+  </form>
+</dialog>
+<script src="app.js"></script>
+</html>

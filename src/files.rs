@@ -225,7 +225,7 @@ fn read(path: &Path) -> Result<Vec<Found>> {
 
 /// Text in UTF-8, or in the UTF-16 that Apple and some Windows programs write.
 fn decode(bytes: &[u8]) -> String {
-    let units = |of: fn([u8; 2]) -> u16| -> Vec<u16> { bytes[2..].chunks_exact(2).map(|c| of([c[0], c[1]])).collect() };
+    let units = |of: fn([u8; 2]) -> u16| -> Vec<u16> { bytes[2..].as_chunks().0.iter().map(|c| of(*c)).collect() };
     match bytes {
         [0xff, 0xfe, ..] => String::from_utf16_lossy(&units(u16::from_le_bytes)),
         [0xfe, 0xff, ..] => String::from_utf16_lossy(&units(u16::from_be_bytes)),

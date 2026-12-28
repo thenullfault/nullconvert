@@ -1,0 +1,134 @@
+//! What is kept between runs: logins, found matches, and which playlist became which.
+
+use std::collections::HashMap;
+use std::fs;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+
+use anyhow::{Context, Result};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
+
+use crate::model::Service;
+
+#[derive(Default, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Credentials {
+    pub spotify_client_id: Option<String>,
+    pub spotify: Option<SpotifyToken>,
+    pub deezer_arl: Option<String>,
+}
+
+#[derive(Default, Clone, Serialize, Deserialize)]
+pub struct SpotifyToken {
+    pub access: String,
+    pub refresh: String,
+    /// Unix seconds.
+    pub expires_at: u64,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub struct Match {
+    pub id: String,
+    pub exact: bool,
+}
+
+pub struct Store {
+    dir: PathBuf,
+    credentials: Mutex<Credentials>,
+    matches: Mutex<HashMap<String, Match>>,
+    links: Mutex<HashMap<String, Vec<String>>>,
+}
+
+impl Store {
+    pub fn open() -> Result<Self> {
+        let dir = match std::env::var_os("NULLCONVERT_HOME") {
+            Some(dir) => PathBuf::from(dir),
+            None => directories::ProjectDirs::from("", "", "nullconvert")
+                .context("could not find your home folder")?
+                .data_local_dir()
+                .to_path_buf(),
+        };
+        Self::at(dir)
+    }
+
+    pub fn at(dir: PathBuf) -> Result<Self> {
+        fs::create_dir_all(&dir).with_context(|| format!("could not create {}", dir.display()))?;
+        Ok(Store {
+            credentials: Mutex::new(load(&dir.join("credentials.json"))),
+            matches: Mutex::new(load(&dir.join("matches.json"))),
+            links: Mutex::new(load(&dir.join("links.json"))),
+            dir,
+        })
+    }
+
+    pub fn dir(&self) -> &Path {
+        &self.dir
+    }
+
+    pub fn credentials(&self) -> Credentials {
+        self.credentials.lock().unwrap().clone()
+    }
+
+    pub fn edit_credentials(&self, edit: impl FnOnce(&mut Credentials)) -> Result<()> {
+        let mut c = self.credentials.lock().unwrap();
+        edit(&mut c);
+        save(&self.dir.join("credentials.json"), &*c)
+    }
+
+    pub fn cached(&self, from: Service, id: &str, to: Service) -> Option<Match> {
+        self.matches.lock().unwrap().get(&key(from, id, to)).cloned()
+    }
+
+    /// Remember a match. Written to disk by [`Store::flush`].
+    pub fn remember(&self, from: Service, id: &str, to: Service, found: Match) {
+        if !id.is_empty() {
+            self.matches.lock().unwrap().insert(key(from, id, to), found);
+        }
+    }
+
+    pub fn flush(&self) -> Result<()> {
+        save(&self.dir.join("matches.json"), &*self.matches.lock().unwrap())
+    }
+
+    /// Playlists an earlier run made for this source playlist.
+    pub fn linked(&self, from: Service, id: &str, to: Service) -> Vec<String> {
+        self.links.lock().unwrap().get(&key(from, id, to)).cloned().unwrap_or_default()
+    }
+
+    pub fn link(&self, from: Service, id: &str, to: Service, targets: &[String]) -> Result<()> {
+        let mut links = self.links.lock().unwrap();
+        links.insert(key(from, id, to), targets.to_vec());
+        save(&self.dir.join("links.json"), &*links)
+    }
+}
+
+fn key(from: Service, id: &str, to: Service) -> String {
+    format!("{}:{id}>{}", from.slug(), to.slug())
+}
+
+/// A missing or damaged file counts as empty: everything here can be rebuilt.
+fn load<T: DeserializeOwned + Default>(path: &Path) -> T {
+    fs::read(path)
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default()
+}
+
+/// Write to a temporary file and swap it in, so a crash can't leave half a file.
+/// Readable by the owner only.
+fn save(path: &Path, value: &impl Serialize) -> Result<()> {
+    let tmp = path.with_extension("tmp");
+    let write = || -> Result<()> {
+        let mut options = fs::OpenOptions::new();
+        options.write(true).create(true).truncate(true);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+        let mut file = options.open(&tmp)?;
+        file.write_all(&serde_json::to_vec(value)?)?;
+        file.sync_all()?;
+        fs::rename(&tmp, path)?;
+        Ok(())
+    };
+    write().with_context(|| format!("could not save {}", path.display()))
+}

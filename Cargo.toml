@@ -1,0 +1,39 @@
+[package]
+name = "nullconvert"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+description = "Move playlists between Spotify and Deezer from your terminal"
+license = "MIT"
+repository = "https://github.com/thenullfault/nullconvert"
+readme = "README.md"
+keywords = ["spotify", "deezer", "playlist", "music", "cli"]
+categories = ["command-line-utilities", "multimedia::audio"]
+
+[dependencies]
+anyhow = "1"
+async-trait = "0.1"
+base64 = "0.22"
+clap = { version = "4", features = ["derive", "env"] }
+console = "0.16"
+directories = "6"
+futures = "0.3"
+indicatif = "0.18"
+inquire = "0.9"
+open = "5"
+rand = "0.9"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "cookies", "gzip", "http2"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+strsim = "0.11"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "io-util", "time", "signal", "sync"] }
+unicode-normalization = "0.1"
+
+[dev-dependencies]
+wiremock = "0.6"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true

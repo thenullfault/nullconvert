@@ -1,0 +1,74 @@
+# nullconvert
+
+Move playlists between Spotify and Deezer, in either direction, from your terminal.
+
+```
+nullconvert spotify deezer
+```
+
+Pick one or more playlists and watch them go. Run it again later and only new tracks are added.
+
+## Install
+
+**Windows** (PowerShell)
+
+```powershell
+irm https://raw.githubusercontent.com/thenullfault/nullconvert/main/install.ps1 | iex
+```
+
+**macOS and Linux**
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/thenullfault/nullconvert/main/install.sh | sh
+```
+
+**With Rust**, from this folder: `cargo install --path .`
+
+## Signing in
+
+You do this once per service. nullconvert walks you through it.
+
+- **Spotify**: make a free app in the [Spotify dashboard](https://developer.spotify.com/dashboard) with redirect URI
+  `http://127.0.0.1:8898/callback`, and paste its Client ID. Spotify requires the owner of the app to have Premium.
+- **Deezer**: paste the `arl` cookie from your browser. Deezer no longer gives out app keys, so nullconvert uses the same
+  private interface as Deezer's web player. That is unofficial: Deezer may change it, and its terms may not allow it.
+
+Logins are stored unencrypted in a file only your user account should be able to read, and are only sent to the service they belong to.
+Treat the `arl` like a password.
+
+## More ways to use it
+
+```sh
+nullconvert deezer spotify                       # the other way around
+nullconvert spotify deezer "Road trip" "Gym"     # by name
+nullconvert spotify deezer https://open.spotify.com/playlist/...
+nullconvert spotify deezer --all --liked         # everything
+nullconvert spotify deezer --all --dry-run       # only look, change nothing
+```
+
+| Option | |
+|---|---|
+| `-a`, `--all` | All your own playlists |
+| `-l`, `--liked` | Your liked songs (they become liked songs on the other side) |
+| `-n`, `--new` | Make new playlists instead of updating the ones from an earlier run |
+| `-p`, `--public` | Make new playlists public |
+| `-d`, `--dry-run` | Only show what would be found |
+| `-y`, `--yes` | Skip uncertain matches without asking |
+| `--no-animation` | No logo animation |
+
+`nullconvert login <service>` signs in again, `nullconvert logout <service>` forgets a login.
+
+For scripts, `NULLCONVERT_DEEZER_ARL` replaces the saved Deezer login and `NULLCONVERT_HOME` changes where data is kept.
+
+## How tracks are matched
+
+1. By ISRC, the code that identifies a recording. This is exact.
+2. Otherwise by title, artist and length. A live version, remix or cover is never picked silently: you get asked.
+3. Whatever is left is listed at the end and saved as a CSV file.
+
+Interrupted or rate-limited? Run the same command again and it continues where it stopped.
+Playlists that don't fit on the other side (Deezer holds 2,000 tracks per playlist) are split into parts.
+
+## License
+
+MIT

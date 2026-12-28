@@ -82,7 +82,7 @@ impl Job<'_> {
                 _ => continue,
             };
             lost += 1;
-            report.missing.push(Missing { playlist: playlist.name.clone(), track, why });
+            report.missing.push(Missing { on: to, playlist: playlist.name.clone(), track, why });
         }
         if lost > 0 {
             parts.push(paint(&format!("{lost} left out"), (255, 190, 92)));
@@ -137,7 +137,7 @@ impl Job<'_> {
             };
             lost += 1;
             let track = Track { title: item.name, artists: item.artists, ..Track::default() };
-            report.missing.push(Missing { playlist: title.into(), track, why });
+            report.missing.push(Missing { on: to, playlist: title.into(), track, why });
         }
         if lost > 0 {
             parts.push(paint(&format!("{lost} left out"), (255, 190, 92)));
@@ -209,11 +209,15 @@ pub fn playlist_link(service: Service, id: &str) -> String {
     match service {
         Service::Spotify => format!("https://open.spotify.com/playlist/{id}"),
         Service::Deezer => format!("https://www.deezer.com/playlist/{id}"),
+        Service::Youtube => format!("https://music.youtube.com/playlist?list={id}"),
+        Service::Tidal => format!("https://tidal.com/browse/playlist/{id}"),
+        Service::Apple => format!("https://music.apple.com/library/playlist/{id}"),
         Service::File => id.to_string(),
     }
 }
 
 pub struct Missing {
+    on: Service,
     playlist: String,
     track: Track,
     why: &'static str,
@@ -231,8 +235,10 @@ impl Report {
         const SHOWN: usize = 8;
         if !self.missing.is_empty() {
             println!("\n  {}", bold("Left out"));
+            let several = self.missing.iter().any(|m| m.on != self.missing[0].on);
             for m in self.missing.iter().take(SHOWN) {
-                println!("   {} {} {}", paint("○", (255, 190, 92)), m.track.label(), dim(m.why));
+                let on = if several { format!("{} on {}", m.why, m.on) } else { m.why.into() };
+                println!("   {} {} {}", paint("○", (255, 190, 92)), m.track.label(), dim(&on));
             }
             if self.missing.len() > SHOWN {
                 println!("   {}", dim(&format!("and {} more", self.missing.len() - SHOWN)));
@@ -263,9 +269,10 @@ impl Report {
                 m.track.artists.join(", "),
                 m.track.isrc.clone().unwrap_or_default(),
                 m.why.to_string(),
+                m.on.to_string(),
             ]
         });
-        let csv = csv_bytes(&["playlist", "title", "artist", "isrc", "reason"], rows)?;
+        let csv = csv_bytes(&["playlist", "title", "artist", "isrc", "reason", "service"], rows)?;
         std::fs::create_dir_all(&dir)
             .and_then(|()| std::fs::write(&path, csv))
             .with_context(|| format!("could not save {}", path.display()))?;

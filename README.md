@@ -1,6 +1,6 @@
 # nullconvert
 
-Move playlists between Spotify and Deezer, in either direction, from your terminal.
+Move your music between Spotify, Deezer, YouTube Music, Tidal and Apple Music, in any direction, from your terminal.
 
 ```
 nullconvert spotify deezer
@@ -33,13 +33,38 @@ You do this once per service. nullconvert walks you through it.
 - **Deezer**: paste the `arl` cookie from your browser. Deezer no longer gives out app keys, so nullconvert uses the same
   private interface as Deezer's web player. That is unofficial: Deezer may change it, and its terms may not allow it.
 
+- **YouTube Music**: paste the `cookie` header from your browser. There is no official interface for apps, so the same
+  goes as for Deezer.
+- **Tidal**: make a free app in the [Tidal dashboard](https://developer.tidal.com/dashboard) with the same redirect URI, and paste its Client ID.
+- **Apple Music**: needs a key from the Apple Developer Program (about $99 a year). Without one, you can still get your
+  playlists out: in the Music app, choose File › Library › Export Playlist, and run `nullconvert import spotify playlist.txt`.
+
 Logins are stored unencrypted in a file only your user account should be able to read, and are only sent to the service they belong to.
-Treat the `arl` like a password.
+Treat the `arl` and the YouTube Music cookie like passwords: the cookie gives access to your Google account.
+
+### What works where
+
+| | Spotify | Deezer | YouTube Music | Tidal | Apple Music |
+|---|---|---|---|---|---|
+| Interface | official | unofficial | unofficial | official | official |
+| Needs | free app, Premium | browser cookie | browser cookie | free app | paid developer account |
+| Playlists, liked songs, albums | yes | yes | yes | yes | yes¹ |
+| Followed artists | yes | yes | yes | yes | no |
+| Undo, and keeping a copy in sync | yes | yes | yes | yes | no² |
+| Exact matching by ISRC | yes | yes | no³ | yes | yes |
+
+¹ "Liked songs" are the songs in your Apple Music library.
+² Apple doesn't let other apps remove anything. Converting again still adds new songs.
+³ YouTube Music doesn't share these codes, so songs are matched by title, artist and length.
+
+Tidal, YouTube Music and Apple Music are new and have been tested without real accounts so far.
+Please [report](https://github.com/thenullfault/nullconvert/issues) what doesn't work.
 
 ## More ways to use it
 
 ```sh
 nullconvert deezer spotify                       # the other way around
+nullconvert spotify deezer,tidal                 # to several services at once
 nullconvert spotify deezer "Road trip" "Gym"     # by name
 nullconvert spotify deezer https://open.spotify.com/playlist/...
 nullconvert spotify deezer --everything          # playlists, liked songs, albums and artists
@@ -68,9 +93,9 @@ nullconvert import deezer songs.csv              # turn files into playlists
 
 **Undo** only removes what nullconvert added. A playlist you added songs to yourself is kept.
 
-**Import** reads CSV (also from Exportify, Soundiiz and TuneMyMusic), JSON, M3U, and text files with `Artist - Title` lines.
+**Import** reads CSV (also from Exportify, Soundiiz and TuneMyMusic), JSON, M3U, playlists exported by Apple's Music app, and text files with `Artist - Title` lines.
 
-**Covers** are copied to Spotify. Deezer has no known way to set them.
+**Covers** are copied to Spotify. The other services have no known way to set them.
 
 For scripts, `NULLCONVERT_DEEZER_ARL` replaces the saved Deezer login and `NULLCONVERT_HOME` changes where data is kept.
 
@@ -98,7 +123,7 @@ The schedule uses what your system already has (Task Scheduler, launchd, systemd
 3. Whatever is left is listed at the end and saved as a CSV file.
 
 Interrupted or rate-limited? Run the same command again and it continues where it stopped.
-Playlists that don't fit on the other side (Deezer holds 2,000 tracks per playlist) are split into parts.
+Playlists that don't fit on the other side (Deezer holds 2,000 tracks per playlist, YouTube Music 5,000) are split into parts.
 
 ## License
 

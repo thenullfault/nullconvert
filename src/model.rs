@@ -8,6 +8,11 @@ use serde::{Deserialize, Serialize};
 pub enum Service {
     Spotify,
     Deezer,
+    /// YouTube Music.
+    Youtube,
+    Tidal,
+    /// Apple Music.
+    Apple,
     /// Playlists in files on this computer.
     #[value(skip)]
     File,
@@ -37,12 +42,16 @@ pub struct Item {
 
 impl Service {
     /// The ones to choose from.
-    pub const ALL: [Service; 2] = [Service::Spotify, Service::Deezer];
+    pub const ALL: [Service; 5] =
+        [Service::Spotify, Service::Deezer, Service::Youtube, Service::Tidal, Service::Apple];
 
     pub fn slug(self) -> &'static str {
         match self {
             Service::Spotify => "spotify",
             Service::Deezer => "deezer",
+            Service::Youtube => "youtube",
+            Service::Tidal => "tidal",
+            Service::Apple => "apple",
             Service::File => "file",
         }
     }
@@ -52,6 +61,9 @@ impl Service {
         match self {
             Service::Spotify => (30, 215, 96),
             Service::Deezer => (162, 56, 255),
+            Service::Youtube => (255, 48, 64),
+            Service::Tidal => (96, 220, 232),
+            Service::Apple => (252, 92, 140),
             Service::File => (255, 190, 92),
         }
     }
@@ -62,6 +74,9 @@ impl fmt::Display for Service {
         f.write_str(match self {
             Service::Spotify => "Spotify",
             Service::Deezer => "Deezer",
+            Service::Youtube => "YouTube Music",
+            Service::Tidal => "Tidal",
+            Service::Apple => "Apple Music",
             Service::File => "File",
         })
     }

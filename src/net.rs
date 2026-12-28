@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result};
-use reqwest::{RequestBuilder, Response, StatusCode};
+use reqwest::{Client, RequestBuilder, Response, StatusCode};
 use tokio::time::{Instant, sleep, sleep_until};
 
 /// Longest rate-limit pause we sit through; beyond it the run stops and can be resumed.
@@ -30,6 +30,13 @@ impl std::fmt::Display for Stop {
 }
 
 impl std::error::Error for Stop {}
+
+pub fn client() -> Result<Client> {
+    Ok(Client::builder()
+        .user_agent(concat!("nullconvert/", env!("CARGO_PKG_VERSION")))
+        .timeout(Duration::from_secs(30))
+        .build()?)
+}
 
 static PAUSED_UNTIL: AtomicU64 = AtomicU64::new(0);
 

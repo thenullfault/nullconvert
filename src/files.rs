@@ -49,6 +49,10 @@ pub fn track_link(service: Service, id: &str) -> Option<String> {
     match service {
         Service::Spotify => Some(format!("https://open.spotify.com/track/{id}")),
         Service::Deezer => Some(format!("https://www.deezer.com/track/{id}")),
+        Service::Youtube => Some(format!("https://music.youtube.com/watch?v={id}")),
+        Service::Tidal => Some(format!("https://tidal.com/browse/track/{id}")),
+        // Songs from the user's own files have ids that lead nowhere.
+        Service::Apple => id.bytes().all(|b| b.is_ascii_digit()).then(|| format!("https://music.apple.com/song/{id}")),
         Service::File => None,
     }
 }
@@ -197,7 +201,7 @@ type Found = (String, String, Vec<Track>);
 
 fn read(path: &Path) -> Result<Vec<Found>> {
     let bytes = fs::read(path)?;
-    let text = String::from_utf8_lossy(&bytes);
+    let text = decode(&bytes);
     let text = text.trim_start_matches('\u{feff}');
     let stem = clean(&path.file_stem().unwrap_or_default().to_string_lossy());
     let kind = path.extension().unwrap_or_default().to_string_lossy().to_lowercase();
@@ -212,8 +216,20 @@ fn read(path: &Path) -> Result<Vec<Found>> {
         }
         "csv" | "tsv" => from_csv(text, &stem),
         "m3u" | "m3u8" => Ok(vec![from_m3u(text, &stem)]),
+        // Exported by the Music app of Apple.
+        "txt" if text.lines().next().is_some_and(|l| l.split('\t').count() > 3) => from_csv(text, &stem),
         "txt" => Ok(vec![(stem, String::new(), text.lines().filter_map(from_line).collect())]),
         _ => bail!("can't read .{kind} files. Use CSV, JSON, M3U or TXT"),
+    }
+}
+
+/// Text in UTF-8, or in the UTF-16 that Apple and some Windows programs write.
+fn decode(bytes: &[u8]) -> String {
+    let units = |of: fn([u8; 2]) -> u16| -> Vec<u16> { bytes[2..].chunks_exact(2).map(|c| of([c[0], c[1]])).collect() };
+    match bytes {
+        [0xff, 0xfe, ..] => String::from_utf16_lossy(&units(u16::from_le_bytes)),
+        [0xfe, 0xff, ..] => String::from_utf16_lossy(&units(u16::from_be_bytes)),
+        _ => String::from_utf8_lossy(bytes).into_owned(),
     }
 }
 
@@ -271,6 +287,11 @@ fn from_m3u(text: &str, stem: &str) -> Found {
     (name, String::new(), tracks)
 }
 
+/// Milliseconds in "295" or "4:55".
+fn time(text: &str) -> u64 {
+    text.split(':').try_fold(0u64, |total, part| Some(total * 60 + part.trim().parse::<u64>().ok()?)).unwrap_or(0).min(86_400) * 1000
+}
+
 /// Our own CSV files, and those of the well-known export sites.
 fn from_csv(text: &str, stem: &str) -> Result<Vec<Found>> {
     let head = text.lines().next().unwrap_or_default();
@@ -288,6 +309,7 @@ fn from_csv(text: &str, stem: &str) -> Result<Vec<Found>> {
     let album = column(&["album", "albumname", "albumtitle"]);
     let isrc = column(&["isrc", "trackisrc"]);
     let millis = column(&["durationms", "trackdurationms"]);
+    let seconds = column(&["time", "duration", "seconds", "length"]);
     let playlist = column(&["playlist", "playlistname"]);
 
     let mut found: Vec<Found> = Vec::new();
@@ -306,7 +328,7 @@ fn from_csv(text: &str, stem: &str) -> Result<Vec<Found>> {
             title: cell(Some(title)),
             artists: cell(artist).split([',', ';']).map(|a| a.trim().to_string()).filter(|a| !a.is_empty()).collect(),
             album: cell(album),
-            duration_ms: cell(millis).parse().unwrap_or(0),
+            duration_ms: cell(millis).parse().ok().unwrap_or_else(|| time(&cell(seconds))),
             isrc: clean_isrc(Some(&cell(isrc))),
         };
         if track.title.is_empty() {
@@ -410,6 +432,22 @@ mod tests {
         assert_eq!((name.as_str(), tracks.len()), ("old", 2));
         assert_eq!((tracks[0].title.as_str(), tracks[0].artists[0].as_str()), ("Innuendo", "Queen"));
         assert_eq!(from_line("Just a title").unwrap().artists.len(), 0);
+    }
+
+    #[test]
+    fn list_from_the_music_app() {
+        let dir = scratch();
+        fs::create_dir_all(&dir).unwrap();
+        let text = "Name\tArtist\tComposer\tAlbum\tTime\r\n\"Hello\" Song\tAdèle\t\t25\t295\r\nTwo\tBo\t\t\t61\r\n";
+        let mut bytes = vec![0xff, 0xfe];
+        bytes.extend(text.encode_utf16().flat_map(u16::to_le_bytes));
+        let path = dir.join("Favourites.txt");
+        fs::write(&path, bytes).unwrap();
+        let found = read(&path).unwrap();
+        assert_eq!((found[0].0.as_str(), found[0].2.len()), ("Favourites", 2));
+        let song = &found[0].2[0];
+        assert_eq!((song.artists[0].as_str(), song.album.as_str(), song.duration_ms), ("Adèle", "25", 295_000));
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

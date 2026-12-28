@@ -1,15 +1,19 @@
 //! Signing in: use what's saved, and walk through the setup when there's nothing.
 
-use anyhow::{Result, bail};
+use anyhow::{Context, Result, bail};
 use inquire::{Password, PasswordDisplayMode, Text, validator::Validation};
 
+use crate::apple::{self, Apple};
 use crate::deezer::Deezer;
 use crate::model::Service;
 use crate::net::Stop;
 use crate::provider::Provider;
 use crate::spotify::{self, Hosts, Spotify};
-use crate::store::Store;
+use crate::oauth::REDIRECT;
+use crate::store::{AppleLogin, Store};
+use crate::tidal::{self, Tidal};
 use crate::ui::{self, Live, bold, brand, dim};
+use crate::youtube::{self, Youtube};
 
 pub async fn connect(service: Service, store: &Store) -> Result<Box<dyn Provider + '_>> {
     match try_saved(service, store).await {
@@ -41,6 +45,24 @@ fn hosts() -> Hosts {
     }
 }
 
+fn tidal_hosts() -> tidal::Hosts {
+    let real = tidal::Hosts::default();
+    tidal::Hosts {
+        api: override_host("NULLCONVERT_TEST_TIDAL_API", real.api),
+        login: override_host("NULLCONVERT_TEST_TIDAL_LOGIN", real.login),
+        auth: override_host("NULLCONVERT_TEST_TIDAL_AUTH", real.auth),
+    }
+}
+
+async fn open_youtube(cookie: &str) -> Result<Youtube> {
+    let site = override_host("NULLCONVERT_TEST_YOUTUBE", String::new());
+    if site.is_empty() { Youtube::connect(cookie).await } else { Youtube::connect_to(cookie, &site).await }
+}
+
+async fn open_apple(login: AppleLogin) -> Result<Apple> {
+    Apple::connect(login, &override_host("NULLCONVERT_TEST_APPLE", apple::API.into())).await
+}
+
 async fn open_deezer(arl: &str) -> Result<Deezer> {
     let site = override_host("NULLCONVERT_TEST_DEEZER", String::new());
     if site.is_empty() { Deezer::connect(arl).await } else { Deezer::connect_to(arl, &site, &site).await }
@@ -62,6 +84,18 @@ async fn try_saved(service: Service, store: &Store) -> Result<Option<Box<dyn Pro
             Some(arl) => Some(Box::new(open_deezer(&read_arl(&arl).unwrap_or(arl)).await?)),
             None => None,
         },
+        Service::Tidal => match (saved.tidal_client_id, saved.tidal) {
+            (Some(id), Some(token)) => Some(Box::new(Tidal::connect(tidal_hosts(), id, token, store).await?)),
+            _ => None,
+        },
+        Service::Youtube => match env("NULLCONVERT_YOUTUBE_COOKIE").or(saved.youtube_cookie) {
+            Some(cookie) => Some(Box::new(open_youtube(&youtube::read_cookie(&cookie).unwrap_or(cookie)).await?)),
+            None => None,
+        },
+        Service::Apple => match saved.apple {
+            Some(login) => Some(Box::new(open_apple(login).await?)),
+            None => None,
+        },
     })
 }
 
@@ -69,6 +103,9 @@ pub async fn login(service: Service, store: &Store) -> Result<Box<dyn Provider +
     match service {
         Service::Spotify => login_spotify(store).await,
         Service::Deezer => login_deezer(store).await,
+        Service::Tidal => login_tidal(store).await,
+        Service::Youtube => login_youtube(store).await,
+        Service::Apple => login_apple(store).await,
         Service::File => bail!("files need no login"),
     }
 }
@@ -81,6 +118,118 @@ fn steps(title: &str, steps: &[String]) {
     println!();
 }
 
+fn open_browser(url: &str) -> Live {
+    let opened = open::that_detached(url).is_ok();
+    ui::note(if opened { "Your browser is opening. If it doesn't, go to:" } else { "Open this in your browser:" });
+    println!("    {url}");
+    Live::spinner("Waiting for you to approve it in the browser")
+}
+
+/// Ask for something short that is easy to check.
+fn ask(question: &str, hint: &'static str, fine: impl Fn(&str) -> bool + Clone) -> Result<String> {
+    let check = move |v: &str| {
+        Ok(if fine(v.trim()) { Validation::Valid } else { Validation::Invalid(format!("That doesn't look right: {hint}").into()) })
+    };
+    Ok(Text::new(question).with_validator(check).prompt()?.trim().to_string())
+}
+
+fn plain(text: &str) -> bool {
+    text.bytes().all(|b| b.is_ascii_alphanumeric())
+}
+
+async fn login_tidal(store: &Store) -> Result<Box<dyn Provider + '_>> {
+    let client_id = match env("NULLCONVERT_TIDAL_CLIENT_ID").or(store.credentials().tidal_client_id) {
+        Some(id) => id.trim().to_string(),
+        None => {
+            steps(
+                "Connect Tidal (once, about two minutes)",
+                &[
+                    format!("Open {}, log in and press {}", bold("https://developer.tidal.com/dashboard"), bold("Create app")),
+                    format!("In its settings, add the redirect URI {}", bold(REDIRECT)),
+                    format!("Enable the scopes for {}, {}, {} and {}", bold("user"), bold("collection"), bold("playlists"), bold("search")),
+                    format!("Save, and copy the {}", bold("Client ID")),
+                ],
+            );
+            ask("Client ID:", "a Client ID is a short row of letters and digits", |id| (8..=64).contains(&id.len()) && plain(id))?
+        }
+    };
+    let token = {
+        let mut live = None;
+        tidal::login(&tidal_hosts(), &client_id, |url| live = Some(open_browser(url))).await?
+    };
+    let provider = Tidal::connect(tidal_hosts(), client_id.clone(), token.clone(), store).await?;
+    store.edit_credentials(|c| {
+        c.tidal_client_id = Some(client_id);
+        c.tidal = Some(token);
+    })?;
+    Ok(Box::new(provider))
+}
+
+async fn login_youtube(store: &Store) -> Result<Box<dyn Provider + '_>> {
+    steps(
+        "Connect YouTube Music (once)",
+        &[
+            format!("Open {} and make sure you're logged in", bold("https://music.youtube.com")),
+            format!("Press {}, open {}, and type {} in its filter", bold("F12"), bold("Network"), bold("browse")),
+            format!("Click {} on the page, then click the first line that appears in the list", bold("Library")),
+            format!("Under {}, copy the whole value of {}", bold("Request Headers"), bold("cookie")),
+        ],
+    );
+    ui::note("YouTube Music has no way in for apps, so this uses your own browser login");
+    ui::warn("That value gives access to your Google account: never share it. It's saved on this computer and only sent to music.youtube.com");
+    loop {
+        let input = Password::new("cookie:")
+            .without_confirmation()
+            .with_display_mode(PasswordDisplayMode::Masked)
+            .with_validator(|v: &str| {
+                Ok(match youtube::read_cookie(v) {
+                    Some(_) => Validation::Valid,
+                    None => Validation::Invalid("That doesn't look right: it's a very long line with SAPISID somewhere in it".into()),
+                })
+            })
+            .prompt()?;
+        let cookie = youtube::read_cookie(&input).expect("validated");
+        let live = Live::spinner(&format!("Connecting to {}", brand(Service::Youtube)));
+        let result = open_youtube(&cookie).await;
+        drop(live);
+        match result {
+            Ok(provider) => {
+                store.edit_credentials(|c| c.youtube_cookie = Some(cookie))?;
+                return Ok(Box::new(provider));
+            }
+            Err(e) if matches!(e.downcast_ref(), Some(Stop::Auth(_))) => ui::warn(&format!("{e}. Try copying it again")),
+            Err(e) => return Err(e),
+        }
+    }
+}
+
+async fn login_apple(store: &Store) -> Result<Box<dyn Provider + '_>> {
+    steps(
+        "Connect Apple Music (once)",
+        &[
+            format!("This needs a membership of the {} (about $99 a year)", bold("Apple Developer Program")),
+            format!("At {}, make a {} and then a key for it", bold("https://developer.apple.com/account"), bold("Media ID")),
+            format!("Download the key: a file ending in {}", bold(".p8")),
+        ],
+    );
+    ui::note("No membership? In the Music app, use File › Library › Export Playlist, and then: nullconvert import spotify playlist.txt");
+    let id = |v: &str| v.len() == 10 && plain(v);
+    let team = ask("Team ID:", "it's 10 letters and digits, shown under Membership", id)?;
+    let key = ask("Key ID:", "it's 10 letters and digits, shown with the key", id)?;
+    let file = Text::new("Where is the .p8 file?").prompt()?;
+    let file = file.trim().trim_matches(['"', '\'']);
+    let pem = std::fs::read_to_string(file).with_context(|| format!("could not read {file}"))?;
+    let developer = apple::developer_token(&team, &key, &pem)?;
+    let user = {
+        let mut live = None;
+        apple::login(&developer, |url| live = Some(open_browser(url))).await?
+    };
+    let login = AppleLogin { developer, user };
+    let provider = open_apple(login.clone()).await?;
+    store.edit_credentials(|c| c.apple = Some(login))?;
+    Ok(Box::new(provider))
+}
+
 async fn login_spotify(store: &Store) -> Result<Box<dyn Provider + '_>> {
     let client_id = match env("NULLCONVERT_SPOTIFY_CLIENT_ID").or(store.credentials().spotify_client_id) {
         Some(id) => id,
@@ -89,7 +238,7 @@ async fn login_spotify(store: &Store) -> Result<Box<dyn Provider + '_>> {
                 "Connect Spotify (once, about two minutes)",
                 &[
                     format!("Open {} and press {}", bold("https://developer.spotify.com/dashboard"), bold("Create app")),
-                    format!("Name it anything. Redirect URI: {}", bold(spotify::REDIRECT)),
+                    format!("Name it anything. Redirect URI: {}", bold(REDIRECT)),
                     format!("Tick {}, save, and copy the {}", bold("Web API"), bold("Client ID")),
                 ],
             );
@@ -110,13 +259,7 @@ async fn login_spotify(store: &Store) -> Result<Box<dyn Provider + '_>> {
     let hosts = hosts();
     let token = {
         let mut live = None;
-        spotify::login(&hosts, &client_id, |url| {
-            let opened = open::that_detached(url).is_ok();
-            ui::note(if opened { "Your browser is opening. If it doesn't, go to:" } else { "Open this in your browser:" });
-            println!("    {url}");
-            live = Some(Live::spinner("Waiting for you to approve it in the browser"));
-        })
-        .await?
+        spotify::login(&hosts, &client_id, |url| live = Some(open_browser(url))).await?
     };
     let provider = Spotify::connect(hosts, client_id.clone(), token.clone(), store).await?;
     store.edit_credentials(|c| {

@@ -27,5 +27,5 @@ jobs:
         with:
           persist-credentials: false
       - run: rustup target add aarch64-apple-darwin
-      - run: sudo pip3 install --break-system-packages cargo-zigbuild==0.25.0 ziglang==0.17.1
+      - run: python3 -m venv "$RUNNER_TEMP/zig" && "$RUNNER_TEMP/zig/bin/pip" install --require-hashes --only-binary :all: --no-deps -r .github/zig-requirements.txt && echo "$RUNNER_TEMP/zig/bin" >> "$GITHUB_PATH"
       - run: cargo zigbuild --locked --tests --target aarch64-apple-darwin

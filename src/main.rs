@@ -1,3 +1,4 @@
+mod apple;
 mod convert;
 mod deezer;
 mod files;
@@ -6,13 +7,16 @@ mod job;
 mod matcher;
 mod model;
 mod net;
+mod oauth;
 mod provider;
 mod schedule;
 mod setup;
 mod spotify;
 mod store;
 mod sync;
+mod tidal;
 mod ui;
+mod youtube;
 
 use std::collections::{HashMap, HashSet};
 use std::fmt;
@@ -35,7 +39,7 @@ use store::Store;
 use sync::{Pair, Sync, pair_up};
 use ui::{Live, bold, brand, dim};
 
-/// Move playlists between Spotify and Deezer.
+/// Move your music between Spotify, Deezer, YouTube Music, Tidal and Apple Music.
 ///
 /// Just run `nullconvert spotify deezer` and pick your playlists. Run the same
 /// thing again later and only new tracks are added.
@@ -44,8 +48,9 @@ use ui::{Live, bold, brand, dim};
 struct Cli {
     /// Where the playlists are now
     from: Option<Service>,
-    /// Where they should go
-    to: Option<Service>,
+    /// Where they should go. More than one is fine: deezer,tidal
+    #[arg(value_parser = Targets::parse, value_name = "TO")]
+    to: Option<Targets>,
     #[command(flatten)]
     selection: Selection,
     #[command(flatten)]
@@ -56,6 +61,24 @@ struct Cli {
 
     #[command(subcommand)]
     command: Option<Command>,
+}
+
+/// One or more services, separated by commas.
+#[derive(Clone)]
+struct Targets(Vec<Service>);
+
+impl Targets {
+    fn parse(text: &str) -> Result<Self, String> {
+        let mut found = Vec::new();
+        for name in text.split(',').map(str::trim).filter(|n| !n.is_empty()) {
+            let service = <Service as clap::ValueEnum>::from_str(name, true)
+                .map_err(|_| format!("choose from {}", Service::ALL.map(Service::slug).join(", ")))?;
+            if !found.contains(&service) {
+                found.push(service);
+            }
+        }
+        if found.is_empty() { Err("name at least one service".into()) } else { Ok(Targets(found)) }
+    }
 }
 
 /// What to convert.
@@ -264,6 +287,9 @@ async fn run(cli: Cli, store: &Store) -> Result<bool> {
             store.edit_credentials(|c| match service {
                 Service::Spotify => c.spotify = None,
                 Service::Deezer => c.deezer_arl = None,
+                Service::Youtube => c.youtube_cookie = None,
+                Service::Tidal => c.tidal = None,
+                Service::Apple => c.apple = None,
                 Service::File => {}
             })?;
             ui::done(&format!("Forgot your {} login", brand(service)));
@@ -276,9 +302,9 @@ async fn run(cli: Cli, store: &Store) -> Result<bool> {
         Some(Command::Import { to, files, options }) => {
             let source = Files::open(&files)?;
             ui::logo(Service::File.color(), to.color());
-            let target = connect(to, store).await?;
+            let target = [connect(to, store).await?];
             let everything = Selection { all: true, ..Selection::default() };
-            return transfer(&source, target.as_ref(), &everything, &options, store).await;
+            return transfer(&source, &target, &everything, &options, store).await;
         }
         Some(Command::Sync { action }) => return sync(action, store).await,
         Some(Command::Undo { yes }) => return undo(yes, store).await,
@@ -296,23 +322,33 @@ async fn run(cli: Cli, store: &Store) -> Result<bool> {
         None => {}
     }
 
-    let ends = (cli.from, cli.to);
+    let to = cli.to.map(|t| t.0);
     ui::logo(
-        ends.0.unwrap_or(Service::Spotify).color(),
-        ends.1.or(ends.0.map(other)).unwrap_or(Service::Deezer).color(),
+        cli.from.unwrap_or(Service::Spotify).color(),
+        to.as_ref().and_then(|t| t.last()).copied().unwrap_or(Service::Deezer).color(),
     );
-    let from = match ends.0 {
+    let from = match cli.from {
         Some(service) => service,
         None if ui::interactive() => Select::new("Where is your music now?", Service::ALL.to_vec()).prompt()?,
         None => bail!("say where to convert from and to, like `nullconvert spotify deezer`"),
     };
-    let to = ends.1.unwrap_or(other(from));
-    if from == to {
-        bail!("{from} to {to} is the same place. Try `nullconvert {} {}`", from.slug(), other(from).slug());
+    let to = match to {
+        Some(to) => to,
+        None if ui::interactive() => {
+            let rest: Vec<Service> = Service::ALL.into_iter().filter(|s| *s != from).collect();
+            vec![Select::new("Where should it go?", rest).prompt()?]
+        }
+        None => bail!("say where to convert to as well, like `nullconvert {} deezer`", from.slug()),
+    };
+    if to.contains(&from) {
+        bail!("{from} to {from} is the same place");
     }
     let source = connect(from, store).await?;
-    let target = connect(to, store).await?;
-    transfer(source.as_ref(), target.as_ref(), &cli.selection, &cli.options, store).await
+    let mut targets = Vec::new();
+    for service in to {
+        targets.push(connect(service, store).await?);
+    }
+    transfer(source.as_ref(), &targets, &cli.selection, &cli.options, store).await
 }
 
 async fn connect(service: Service, store: &Store) -> Result<Box<dyn Provider + '_>> {
@@ -323,30 +359,68 @@ async fn connect(service: Service, store: &Store) -> Result<Box<dyn Provider + '
 
 async fn transfer(
     from: &dyn Provider,
-    to: &dyn Provider,
+    targets: &[Box<dyn Provider + '_>],
     selection: &Selection,
     options: &Options,
     store: &Store,
 ) -> Result<bool> {
     let live = Live::spinner("Looking through your playlists");
     let mine = from.playlists().await?;
+    drop(live);
+    let kinds: Vec<Kind> =
+        [Kind::Album, Kind::Artist].into_iter().filter(|k| from.has(*k) && targets.iter().any(|t| t.has(*k))).collect();
+    let chosen = choose(selection, from, mine, &kinds).await?;
+
+    let started = Instant::now();
+    let mut report = Report::default();
+    for target in targets {
+        let to = target.as_ref();
+        println!();
+        if targets.len() > 1 {
+            println!("  {}", brand(to.service()));
+        }
+        // One service having a bad day shouldn't keep the others from working.
+        match transfer_to(from, to, &chosen, options, store, &mut report).await {
+            Ok(()) => {}
+            Err(e) if e.is::<InquireError>() => return Err(e),
+            Err(e) => {
+                report.failed += 1;
+                ui::fail(&format!("{e:#}"));
+            }
+        }
+    }
+    report.print(store, started, options.dry_run)?;
+    if report.added > 0 {
+        ui::note("Changed your mind? nullconvert undo");
+    }
+    Ok(report.failed == 0)
+}
+
+async fn transfer_to(
+    from: &dyn Provider,
+    to: &dyn Provider,
+    chosen: &[Thing],
+    options: &Options,
+    store: &Store,
+    report: &mut Report,
+) -> Result<()> {
+    let live = Live::spinner(&format!("Looking at {}", to.service()));
     let existing: HashMap<_, _> = to.playlists().await?.into_iter().map(|p| (p.id.clone(), p)).collect();
     drop(live);
-    let chosen = choose(selection, from, mine, true).await?;
-    println!();
-
     let job = Job {
         from,
         target: Target { to, existing: &existing, store, public: options.public, fresh: options.new },
         ask: ui::interactive() && !options.yes,
         dry_run: options.dry_run,
     };
-    let started = Instant::now();
-    let mut report = Report::default();
     for (i, thing) in chosen.iter().enumerate() {
         let result = match thing {
-            Thing::Playlist(playlist) => job.convert(playlist, &mut report).await,
-            Thing::Library(kind) => job.convert_library(*kind, &mut report).await,
+            Thing::Playlist(playlist) => job.convert(playlist, report).await,
+            Thing::Library(kind) if to.has(*kind) => job.convert_library(*kind, report).await,
+            Thing::Library(kind) => {
+                ui::warn(&format!("{}: not possible on {}", library_name(*kind), to.service()));
+                Ok(())
+            }
         };
         match result {
             Ok(()) => store.flush()?,
@@ -364,18 +438,14 @@ async fn transfer(
             }
         }
     }
-    report.print(store, started, options.dry_run)?;
-    if report.added > 0 {
-        ui::note("Changed your mind? nullconvert undo");
-    }
-    Ok(report.failed == 0)
+    Ok(())
 }
 
 async fn export(from: Service, selection: &Selection, format: Format, output: &std::path::Path, store: &Store) -> Result<bool> {
     ui::logo(from.color(), Service::File.color());
     let source = connect(from, store).await?;
     let mine = source.playlists().await?;
-    let chosen = choose(selection, source.as_ref(), mine, false).await?;
+    let chosen = choose(selection, source.as_ref(), mine, &[]).await?;
     println!();
     for thing in &chosen {
         let Thing::Playlist(playlist) = thing else { continue };
@@ -452,7 +522,7 @@ async fn sync(action: Option<SyncAction>, store: &Store) -> Result<bool> {
             let mine = source.playlists().await?;
             let existing: HashMap<_, _> = target.playlists().await?.into_iter().map(|p| (p.id.clone(), p)).collect();
             drop(live);
-            let chosen = choose(&selection, source.as_ref(), mine, false).await?;
+            let chosen = choose(&selection, source.as_ref(), mine, &[]).await?;
             println!();
             let mut fresh = Vec::new();
             for thing in &chosen {
@@ -616,13 +686,6 @@ fn ago(then: u64) -> String {
     }
 }
 
-fn other(service: Service) -> Service {
-    match service {
-        Service::Spotify => Service::Deezer,
-        _ => Service::Spotify,
-    }
-}
-
 /// Something that can be converted.
 #[derive(Clone)]
 enum Thing {
@@ -645,21 +708,25 @@ impl fmt::Display for Thing {
         match self {
             Thing::Playlist(p) if p.liked => write!(f, "♥ {}", p.name),
             Thing::Playlist(p) => {
-                write!(f, "{} · {}{}", p.name, count(p.count, "track"), if p.owned { "" } else { " · followed" })
+                let size = if p.count == 0 { String::new() } else { format!(" · {}", count(p.count, "track")) };
+                write!(f, "{}{size}{}", p.name, if p.owned { "" } else { " · followed" })
             }
             Thing::Library(_) => write!(f, "★ {}", self.name()),
         }
     }
 }
 
-async fn choose(selection: &Selection, source: &dyn Provider, mine: Vec<Playlist>, library: bool) -> Result<Vec<Thing>> {
+async fn choose(selection: &Selection, source: &dyn Provider, mine: Vec<Playlist>, library: &[Kind]) -> Result<Vec<Thing>> {
     let all = selection.all || selection.everything;
     let mut chosen = Vec::new();
     if selection.liked || selection.everything {
         chosen.push(Thing::Playlist(Playlist::liked()));
     }
     for (wanted, kind) in [(selection.albums, Kind::Album), (selection.artists, Kind::Artist)] {
-        if wanted || selection.everything {
+        if wanted && !library.contains(&kind) {
+            bail!("{} can't be converted between these services", library_name(kind).to_lowercase());
+        }
+        if wanted || (selection.everything && library.contains(&kind)) {
             chosen.push(Thing::Library(kind));
         }
     }
@@ -677,9 +744,7 @@ async fn choose(selection: &Selection, source: &dyn Provider, mine: Vec<Playlist
             bail!("say what to convert: add links or names, --all, --liked or --everything");
         }
         let mut rows = vec![Thing::Playlist(Playlist::liked())];
-        if library {
-            rows.extend([Thing::Library(Kind::Album), Thing::Library(Kind::Artist)]);
-        }
+        rows.extend(library.iter().copied().map(Thing::Library));
         rows.extend(mine.into_iter().map(Thing::Playlist));
         chosen = MultiSelect::new("What do you want to take along?", rows)
             .with_help_message("space to pick, → for all, type to search, enter to start")

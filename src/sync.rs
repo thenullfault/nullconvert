@@ -353,6 +353,13 @@ pub async fn pair_up(
     both: bool,
     public: bool,
 ) -> Result<Pair> {
+    let follower = [(to, true), (from, both)].into_iter().find(|(p, written)| *written && !p.removes());
+    if let Some((provider, _)) = follower {
+        bail!(
+            "{} doesn't let other apps remove songs, so a playlist there can't be kept in sync. You can convert it instead",
+            provider.service()
+        );
+    }
     if both && !source.owned {
         bail!("this playlist belongs to someone else, so it can only be followed in one direction");
     }

@@ -1,29 +1,20 @@
 //! Spotify, through its official Web API with the user's own (free) client id.
 
-use std::time::Duration;
-
 use anyhow::{Context, Result, anyhow, bail};
 use async_trait::async_trait;
-use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
-use rand::RngCore;
+use base64::Engine;
 use reqwest::{Client, Method, StatusCode, Url};
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::Mutex;
 
 use crate::model::{Item, Kind, Playlist, Service, Track, clean, clean_isrc};
-use crate::net::{Gate, Stop, send, unix};
+use crate::net::{Gate, Stop, client, send};
+use crate::oauth::{OAuth, Session};
 use crate::provider::{Provider, Tracks};
-use crate::store::{SpotifyToken, Store};
+use crate::store::{Store, Token};
 
-pub const REDIRECT: &str = "http://127.0.0.1:8898/callback";
-const PORT: u16 = 8898;
 const SCOPES: &str = "playlist-read-private playlist-read-collaborative playlist-modify-public \
                       playlist-modify-private user-library-read user-library-modify user-follow-read \
                       user-follow-modify ugc-image-upload";
-const LOGIN_TIMEOUT: Duration = Duration::from_secs(300);
 
 pub struct Hosts {
     pub api: String,
@@ -39,160 +30,43 @@ impl Default for Hosts {
     }
 }
 
-fn client() -> Result<Client> {
-    Ok(Client::builder()
-        .user_agent(concat!("nullconvert/", env!("CARGO_PKG_VERSION")))
-        .timeout(Duration::from_secs(30))
-        .build()?)
-}
-
-fn random() -> String {
-    let mut bytes = [0u8; 48];
-    rand::rng().fill_bytes(&mut bytes);
-    URL_SAFE_NO_PAD.encode(bytes)
-}
-
-/// Sign in through the browser (OAuth with PKCE, so no client secret is needed).
-/// `show` gets the address to open.
-pub async fn login(hosts: &Hosts, client_id: &str, show: impl FnOnce(&str)) -> Result<SpotifyToken> {
-    // Spotify accepts any port on 127.0.0.1 for PKCE logins as long as the path matches.
-    let listener = match TcpListener::bind(("127.0.0.1", PORT)).await {
-        Ok(l) => l,
-        Err(_) => TcpListener::bind(("127.0.0.1", 0)).await.context("could not open a local port for the login")?,
-    };
-    let redirect = format!("http://127.0.0.1:{}/callback", listener.local_addr()?.port());
-    let (verifier, state) = (random(), random());
-    let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(&verifier));
-    let url = Url::parse_with_params(
-        &format!("{}/authorize", hosts.accounts),
-        [
-            ("client_id", client_id),
-            ("response_type", "code"),
-            ("redirect_uri", &redirect),
-            ("scope", SCOPES),
-            ("state", &state),
-            ("code_challenge_method", "S256"),
-            ("code_challenge", &challenge),
-        ],
-    )?;
-    show(url.as_str());
-
-    let code = tokio::time::timeout(LOGIN_TIMEOUT, wait_for_code(&listener, &state))
-        .await
-        .map_err(|_| anyhow!("gave up waiting for the Spotify login after 5 minutes"))??;
-    let form = [
-        ("grant_type", "authorization_code"),
-        ("code", &code),
-        ("redirect_uri", &redirect),
-        ("client_id", client_id),
-        ("code_verifier", &verifier),
-    ];
-    request_token(&client()?, &Gate::new(0), hosts, &form, &SpotifyToken::default()).await
-}
-
-async fn wait_for_code(listener: &TcpListener, state: &str) -> Result<String> {
-    loop {
-        let (mut stream, _) = listener.accept().await?;
-        // Browsers open spare connections that never send anything.
-        let read = tokio::time::timeout(Duration::from_secs(3), read_path(&mut stream)).await;
-        let Ok(Some(url)) = read.map(|path| Url::parse("http://127.0.0.1").ok()?.join(&path?).ok()) else { continue };
-        if url.path() != "/callback" {
-            reply(&mut stream, "404 Not Found", "Nothing here").await;
-            continue;
-        }
-        let get = |name: &str| url.query_pairs().find(|(k, _)| k == name).map(|(_, v)| v.into_owned());
-        if get("state").as_deref() != Some(state) {
-            reply(&mut stream, "400 Bad Request", "This login link is from another attempt").await;
-            continue;
-        }
-        if let Some(code) = get("code") {
-            reply(&mut stream, "200 OK", "You're in. Head back to your terminal").await;
-            return Ok(code);
-        }
-        reply(&mut stream, "200 OK", "Login cancelled. You can close this tab").await;
-        bail!("Spotify login was cancelled ({})", clean(&get("error").unwrap_or_default()));
+fn oauth(hosts: &Hosts) -> OAuth {
+    OAuth {
+        service: Service::Spotify,
+        authorize: format!("{}/authorize", hosts.accounts),
+        token: format!("{}/api/token", hosts.accounts),
+        scopes: SCOPES,
+        // Any port on 127.0.0.1 is fine as long as the path matches.
+        any_port: true,
     }
 }
 
-async fn read_path(stream: &mut TcpStream) -> Option<String> {
-    let mut buffer = Vec::new();
-    let mut chunk = [0; 2048];
-    while !buffer.contains(&b'\n') && buffer.len() < 16 * 1024 {
-        match stream.read(&mut chunk).await.ok()? {
-            0 => break,
-            n => buffer.extend_from_slice(&chunk[..n]),
-        }
-    }
-    String::from_utf8_lossy(&buffer).split(' ').nth(1).map(String::from)
-}
-
-async fn reply(stream: &mut TcpStream, status: &str, message: &str) {
-    let page = format!(
-        "<!doctype html><meta charset=utf-8><title>nullconvert</title>\
-         <style>body{{margin:0;height:100vh;display:grid;place-content:center;background:#0e0d12;\
-         font:600 1.6rem system-ui;color:#f4f2f8}}i{{display:block;height:4px;border-radius:2px;\
-         margin-top:1rem;background:linear-gradient(90deg,#1ed760,#a238ff)}}</style>\
-         <div>{message}<i></i></div>"
-    );
-    let response = format!(
-        "HTTP/1.1 {status}\r\ncontent-type: text/html; charset=utf-8\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{page}",
-        page.len()
-    );
-    let _ = stream.write_all(response.as_bytes()).await;
-    let _ = stream.shutdown().await;
-}
-
-async fn request_token(
-    http: &Client,
-    gate: &Gate,
-    hosts: &Hosts,
-    form: &[(&str, &str)],
-    old: &SpotifyToken,
-) -> Result<SpotifyToken> {
-    let url = format!("{}/api/token", hosts.accounts);
-    // Not repeatable: codes and refresh tokens can be single-use.
-    let response = send(gate, "Spotify", false, || http.post(&url).form(form)).await?;
-    let status = response.status();
-    let body: Value = response.json().await.unwrap_or_default();
-    if status.is_client_error() {
-        let why = body["error_description"].as_str().or(body["error"].as_str()).unwrap_or("no reason given");
-        return Err(Stop::Auth(format!("Spotify login didn't work: {}", clean(why))).into());
-    }
-    let access = body["access_token"].as_str().with_context(|| format!("Spotify answered {status} to the login"))?;
-    Ok(SpotifyToken {
-        access: access.into(),
-        // Only sent when it changes.
-        refresh: body["refresh_token"].as_str().unwrap_or(&old.refresh).into(),
-        scope: body["scope"].as_str().unwrap_or(&old.scope).into(),
-        expires_at: unix() + body["expires_in"].as_u64().unwrap_or(3600),
-    })
+/// Sign in through the browser. `show` gets the address to open.
+pub async fn login(hosts: &Hosts, client_id: &str, show: impl FnOnce(&str)) -> Result<Token> {
+    oauth(hosts).login(client_id, show).await
 }
 
 pub struct Spotify<'a> {
     http: Client,
     hosts: Hosts,
-    client_id: String,
-    token: Mutex<SpotifyToken>,
-    store: &'a Store,
+    session: Session<'a>,
     gate: Gate,
     user_id: String,
     name: String,
 }
 
 /// Whether a login from an older version lacks permissions that are needed now.
-pub fn outdated(token: &SpotifyToken) -> bool {
+pub fn outdated(token: &Token) -> bool {
     let granted: Vec<&str> = token.scope.split(' ').collect();
     SCOPES.split_whitespace().any(|s| !granted.contains(&s))
 }
 
 impl<'a> Spotify<'a> {
-    pub async fn connect(hosts: Hosts, client_id: String, token: SpotifyToken, store: &'a Store) -> Result<Self> {
+    pub async fn connect(hosts: Hosts, client_id: String, token: Token, store: &'a Store) -> Result<Self> {
         let mut spotify = Spotify {
             http: client()?,
+            session: Session::new(oauth(&hosts), client_id, token, store)?,
             hosts,
-            client_id,
-            token: Mutex::new(token),
-            store,
             gate: Gate::new(80),
             user_id: String::new(),
             name: String::new(),
@@ -203,23 +77,6 @@ impl<'a> Spotify<'a> {
         Ok(spotify)
     }
 
-    /// A valid access token. `rejected` is one that Spotify just turned down.
-    async fn token(&self, rejected: Option<&str>) -> Result<String> {
-        let mut token = self.token.lock().await;
-        if token.expires_at < unix() + 60 || rejected == Some(token.access.as_str()) {
-            let old = token.clone();
-            let form = [
-                ("grant_type", "refresh_token"),
-                ("refresh_token", old.refresh.as_str()),
-                ("client_id", self.client_id.as_str()),
-            ];
-            *token = request_token(&self.http, &self.gate, &self.hosts, &form, &old).await?;
-            // The old refresh token may be dead now, so save right away.
-            self.store.edit_credentials(|c| c.spotify = Some(token.clone()))?;
-        }
-        Ok(token.access.clone())
-    }
-
     async fn get(&self, path: &str, query: &[(&str, &str)]) -> Result<Value> {
         self.request(Method::GET, path, query, None).await
     }
@@ -227,7 +84,7 @@ impl<'a> Spotify<'a> {
     async fn request(&self, method: Method, path: &str, query: &[(&str, &str)], body: Option<Value>) -> Result<Value> {
         let url = format!("{}{path}", self.hosts.api);
         let repeatable = method != Method::POST;
-        let mut token = self.token(None).await?;
+        let mut token = self.session.token(None).await?;
         let mut renewed = false;
         loop {
             let response = send(&self.gate, "Spotify", repeatable, || {
@@ -242,7 +99,7 @@ impl<'a> Spotify<'a> {
             .await?;
             let status = response.status();
             if status == StatusCode::UNAUTHORIZED && !renewed {
-                token = self.token(Some(&token)).await?;
+                token = self.session.token(Some(&token)).await?;
                 renewed = true;
                 continue;
             }
@@ -515,7 +372,7 @@ impl Provider for Spotify<'_> {
             return Ok(false);
         }
         let url = format!("{}/playlists/{playlist_id}/images", self.hosts.api);
-        let token = self.token(None).await?;
+        let token = self.session.token(None).await?;
         let response = send(&self.gate, "Spotify", true, || {
             self.http.put(&url).bearer_auth(&token).header("content-type", "image/jpeg").body(image.clone())
         })

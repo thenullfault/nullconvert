@@ -18,12 +18,36 @@ use crate::sync::Pair;
 #[serde(default)]
 pub struct Credentials {
     pub spotify_client_id: Option<String>,
-    pub spotify: Option<SpotifyToken>,
+    pub spotify: Option<Token>,
     pub deezer_arl: Option<String>,
+    pub tidal_client_id: Option<String>,
+    pub tidal: Option<Token>,
+    /// The cookie header of a signed-in browser.
+    pub youtube_cookie: Option<String>,
+    pub apple: Option<AppleLogin>,
+}
+
+impl Credentials {
+    /// Where the login of a service with a token is kept.
+    pub fn token(&mut self, service: Service) -> Option<&mut Option<Token>> {
+        match service {
+            Service::Spotify => Some(&mut self.spotify),
+            Service::Tidal => Some(&mut self.tidal),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Default, Clone, Serialize, Deserialize)]
-pub struct SpotifyToken {
+pub struct AppleLogin {
+    /// Proves who the developer is; valid for months.
+    pub developer: String,
+    /// Gives access to the library of the user.
+    pub user: String,
+}
+
+#[derive(Default, Clone, Serialize, Deserialize)]
+pub struct Token {
     pub access: String,
     pub refresh: String,
     /// Unix seconds.

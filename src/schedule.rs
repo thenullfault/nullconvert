@@ -15,7 +15,9 @@ pub fn set(minutes: u32) -> Result<()> {
     }
     let exe = std::env::current_exe().context("could not find where nullconvert is installed")?;
     let exe = exe.to_str().context("nullconvert is installed in a folder with an unreadable name")?;
-    if exe.contains(['"', '\n', '%', '\\']) && !cfg!(windows) || exe.contains(['"', '%']) {
+    // These mean something to cron, systemd, a shell or cmd.
+    let special: &[char] = if cfg!(windows) { &['"', '%'] } else { &['"', '%', '\\', '$', '`', '\n', '\r'] };
+    if exe.contains(special) {
         bail!("can't schedule a program in {exe}");
     }
     if cfg!(windows) {

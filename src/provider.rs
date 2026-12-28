@@ -27,6 +27,15 @@ pub trait Provider: Send + Sync {
         1
     }
 
+    /// Whether apps may take things away again.
+    fn removes(&self) -> bool {
+        true
+    }
+    /// Whether apps can see and change this part of the library.
+    fn has(&self, _kind: Kind) -> bool {
+        true
+    }
+
     async fn playlists(&self) -> Result<Vec<Playlist>>;
     async fn tracks(&self, playlist: &Playlist) -> Result<Tracks>;
     /// Look up a playlist by link; `None` if the text isn't a link of this service.

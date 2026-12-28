@@ -32,7 +32,7 @@ fn numbers(version: &str) -> Option<[u64; 3]> {
 fn manager(exe: &Path) -> Option<&'static str> {
     let path = exe.to_string_lossy().replace('\\', "/").to_lowercase();
     [
-        ("/.cargo/bin/", "cargo install nullconvert"),
+        ("/.cargo/bin/", "cargo install --git https://github.com/thenullfault/nullconvert"),
         ("/cellar/", "brew upgrade nullconvert"),
         ("/scoop/", "scoop update nullconvert"),
         ("/winget/", "winget upgrade nullconvert"),

@@ -181,7 +181,13 @@ pub fn note(text: &str) {
     println!("  {} {}", dim("·"), dim(text));
 }
 
+/// For the desktop app, which has no terminal to show warnings in.
+pub static WARNINGS: std::sync::OnceLock<fn(&str)> = std::sync::OnceLock::new();
+
 pub fn warn(text: &str) {
+    if let Some(show) = WARNINGS.get() {
+        return show(text);
+    }
     println!("  {} {text}", paint("!", AMBER));
 }
 

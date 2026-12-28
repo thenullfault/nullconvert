@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 use crate::lang::{fill, find, tr};
 use crate::model::{Kind, Playlist, Service};
 use crate::provider::Provider;
+use crate::store::Store;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -189,6 +190,46 @@ impl Run {
     /// Mark as undone, so it isn't offered again.
     pub fn close(&self) -> Result<()> {
         fs::rename(&self.path, self.path.with_extension("undone")).context(tr("could not update the history"))
+    }
+
+    /// Tell syncs and smart playlists what was taken back, or it would look like
+    /// something the user removed. Returns remarks for the user.
+    pub fn forget(&self, store: &Store) -> Result<Vec<String>> {
+        let mut remarks = Vec::new();
+        let touched = self.playlists();
+        let made: HashSet<(Service, &str)> = self.created();
+        store.edit_syncs(|pairs| {
+            pairs.retain(|p| {
+                let gone = [&p.from, &p.to].iter().any(|s| made.contains(&(s.service, s.id.as_str())));
+                if gone {
+                    remarks.push(t!("No longer syncing {}", p.name));
+                }
+                !gone
+            });
+            for pair in pairs {
+                if [&pair.from, &pair.to].iter().any(|s| touched.contains(&(s.service, s.id.as_str()))) {
+                    pair.known.clear();
+                }
+            }
+        })?;
+        store.edit_smart(|all| {
+            all.retain(|s| {
+                let gone = made.contains(&(s.service, s.id.as_str()));
+                if gone {
+                    remarks.push(t!("No longer updating {}", s.name));
+                }
+                !gone
+            });
+            for smart in all {
+                // Songs that were put back are still ours, not added by hand.
+                for id in self.removed_from(smart.service, &smart.id) {
+                    if !smart.known.contains(&id) {
+                        smart.known.push(id);
+                    }
+                }
+            }
+        })?;
+        Ok(remarks)
     }
 
     /// Take back what this run did on one service. Returns remarks for the user.

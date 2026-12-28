@@ -908,40 +908,7 @@ async fn undo(yes: bool, store: &Store) -> Result<bool> {
         drop(live);
     }
     run.close()?;
-    // What was taken back must not look like something the user removed.
-    let touched = run.playlists();
-    let made: HashSet<(Service, &str)> = run.created();
-    store.edit_syncs(|pairs| {
-        pairs.retain(|p| {
-            let gone = [&p.from, &p.to].iter().any(|s| made.contains(&(s.service, s.id.as_str())));
-            if gone {
-                remarks.push(t!("No longer syncing {}", p.name));
-            }
-            !gone
-        });
-        for pair in pairs {
-            if [&pair.from, &pair.to].iter().any(|s| touched.contains(&(s.service, s.id.as_str()))) {
-                pair.known.clear();
-            }
-        }
-    })?;
-    store.edit_smart(|all| {
-        all.retain(|s| {
-            let gone = made.contains(&(s.service, s.id.as_str()));
-            if gone {
-                remarks.push(t!("No longer updating {}", s.name));
-            }
-            !gone
-        });
-        for smart in all {
-            // Songs that were put back are still ours, not added by hand.
-            for id in run.removed_from(smart.service, &smart.id) {
-                if !smart.known.contains(&id) {
-                    smart.known.push(id);
-                }
-            }
-        }
-    })?;
+    remarks.extend(run.forget(store)?);
     for remark in remarks {
         ui::warn(&remark);
     }

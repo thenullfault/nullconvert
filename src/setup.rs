@@ -118,6 +118,101 @@ pub async fn try_saved(service: Service, store: &Store) -> Result<Option<Box<dyn
     })
 }
 
+/// What the user has to paste to sign in, cleaned up. `None` if it can't be right.
+pub fn read_secret(service: Service, input: &str) -> Option<String> {
+    let input = input.trim();
+    let fine = match service {
+        Service::Spotify => input.len() == 32 && input.bytes().all(|b| b.is_ascii_hexdigit()),
+        Service::Tidal => (8..=64).contains(&input.len()) && plain(input),
+        Service::Listenbrainz => listenbrainz::is_id(input),
+        Service::Deezer => return read_arl(input),
+        Service::Youtube => return youtube::read_cookie(input),
+        Service::Apple | Service::File => false,
+    };
+    fine.then(|| input.to_string())
+}
+
+/// The Client ID from an earlier login, so nobody has to look it up twice.
+pub fn known_app(service: Service, store: &Store) -> Result<Option<String>> {
+    Ok(match service {
+        Service::Spotify => env("NULLCONVERT_SPOTIFY_CLIENT_ID").or(store.credentials()?.spotify_client_id),
+        Service::Tidal => env("NULLCONVERT_TIDAL_CLIENT_ID").or(store.credentials()?.tidal_client_id),
+        _ => None,
+    }
+    .map(|id| id.trim().to_string()))
+}
+
+/// Sign in with what [`read_secret`] gave, and save it once it works.
+/// `show` gets the address to approve it at, for services that have one.
+pub async fn login_with<'s>(service: Service, secret: String, store: &'s Store, show: impl FnOnce(&str)) -> Result<Box<dyn Provider + 's>> {
+    Ok(match service {
+        Service::Spotify => {
+            let token = spotify::login(&hosts(), &secret, show).await?;
+            let provider = Spotify::connect(hosts(), secret.clone(), token.clone(), store).await?;
+            store.edit_credentials(|c| {
+                c.spotify_client_id = Some(secret);
+                c.spotify = Some(token);
+            })?;
+            Box::new(provider)
+        }
+        Service::Tidal => {
+            let token = tidal::login(&tidal_hosts(), &secret, show).await?;
+            let provider = Tidal::connect(tidal_hosts(), secret.clone(), token.clone(), store).await?;
+            store.edit_credentials(|c| {
+                c.tidal_client_id = Some(secret);
+                c.tidal = Some(token);
+            })?;
+            Box::new(provider)
+        }
+        Service::Deezer => {
+            let provider = open_deezer(&secret).await?;
+            store.edit_credentials(|c| c.deezer_arl = Some(secret))?;
+            Box::new(provider)
+        }
+        Service::Youtube => {
+            let provider = open_youtube(&secret).await?;
+            store.edit_credentials(|c| c.youtube_cookie = Some(secret))?;
+            Box::new(provider)
+        }
+        Service::Listenbrainz => {
+            let provider = open_listenbrainz(&secret).await?;
+            store.edit_credentials(|c| c.listenbrainz = Some(secret))?;
+            Box::new(provider)
+        }
+        Service::Apple | Service::File => bail!("{}", t!("files need no login")),
+    })
+}
+
+/// Ask for a secret until one works.
+async fn ask_secret<'s>(service: Service, question: &str, hint: &'static str, store: &'s Store) -> Result<Box<dyn Provider + 's>> {
+    loop {
+        let input = Password::new(question)
+            .without_confirmation()
+            .with_display_mode(PasswordDisplayMode::Masked)
+            .with_validator(move |v: &str| {
+                Ok(match read_secret(service, v) {
+                    Some(_) => Validation::Valid,
+                    None => Validation::Invalid(hint.into()),
+                })
+            })
+            .prompt()?;
+        let secret = read_secret(service, &input).expect("validated");
+        let live = Live::spinner(&t!("Connecting to {}", brand(service)));
+        let result = login_with(service, secret, store, |_| ()).await;
+        drop(live);
+        match result {
+            Err(e) if matches!(e.downcast_ref(), Some(Stop::Auth(_))) => ui::warn(&t!("{}. Try copying it again", e)),
+            result => return result,
+        }
+    }
+}
+
+/// Approve it in the browser.
+async fn approve<'s>(service: Service, client_id: String, store: &'s Store) -> Result<Box<dyn Provider + 's>> {
+    let mut live = None;
+    login_with(service, client_id, store, |url| live = Some(open_browser(url))).await
+}
+
 pub async fn login(service: Service, store: &Store) -> Result<Box<dyn Provider + '_>> {
     match service {
         Service::Spotify => login_spotify(store).await,
@@ -164,8 +259,8 @@ fn plain(text: &str) -> bool {
 }
 
 async fn login_tidal(store: &Store) -> Result<Box<dyn Provider + '_>> {
-    let client_id = match env("NULLCONVERT_TIDAL_CLIENT_ID").or(store.credentials()?.tidal_client_id) {
-        Some(id) => id.trim().to_string(),
+    let client_id = match known_app(Service::Tidal, store)? {
+        Some(id) => id,
         None => {
             steps(
                 tr("Connect Tidal (once, about two minutes)"),
@@ -176,19 +271,10 @@ async fn login_tidal(store: &Store) -> Result<Box<dyn Provider + '_>> {
                     t!("Save, and copy the {}", bold(tr("Client ID"))),
                 ],
             );
-            ask(tr("Client ID:"), tr("a Client ID is a short row of letters and digits"), |id| (8..=64).contains(&id.len()) && plain(id))?
+            ask(tr("Client ID:"), tr("a Client ID is a short row of letters and digits"), |id| read_secret(Service::Tidal, id).is_some())?
         }
     };
-    let token = {
-        let mut live = None;
-        tidal::login(&tidal_hosts(), &client_id, |url| live = Some(open_browser(url))).await?
-    };
-    let provider = Tidal::connect(tidal_hosts(), client_id.clone(), token.clone(), store).await?;
-    store.edit_credentials(|c| {
-        c.tidal_client_id = Some(client_id);
-        c.tidal = Some(token);
-    })?;
-    Ok(Box::new(provider))
+    approve(Service::Tidal, client_id, store).await
 }
 
 async fn login_youtube(store: &Store) -> Result<Box<dyn Provider + '_>> {
@@ -203,30 +289,7 @@ async fn login_youtube(store: &Store) -> Result<Box<dyn Provider + '_>> {
     );
     ui::note(tr("YouTube Music has no way in for apps, so this uses your own browser login"));
     ui::warn(tr("That value gives access to your Google account: never share it. It's saved on this computer and only sent to music.youtube.com"));
-    loop {
-        let input = Password::new("cookie:")
-            .without_confirmation()
-            .with_display_mode(PasswordDisplayMode::Masked)
-            .with_validator(|v: &str| {
-                Ok(match youtube::read_cookie(v) {
-                    Some(_) => Validation::Valid,
-                    None => Validation::Invalid(tr("That doesn't look right: it's a very long line with SAPISID somewhere in it").into()),
-                })
-            })
-            .prompt()?;
-        let cookie = youtube::read_cookie(&input).expect("validated");
-        let live = Live::spinner(&t!("Connecting to {}", brand(Service::Youtube)));
-        let result = open_youtube(&cookie).await;
-        drop(live);
-        match result {
-            Ok(provider) => {
-                store.edit_credentials(|c| c.youtube_cookie = Some(cookie))?;
-                return Ok(Box::new(provider));
-            }
-            Err(e) if matches!(e.downcast_ref(), Some(Stop::Auth(_))) => ui::warn(&t!("{}. Try copying it again", e)),
-            Err(e) => return Err(e),
-        }
-    }
+    ask_secret(Service::Youtube, "cookie:", tr("That doesn't look right: it's a very long line with SAPISID somewhere in it"), store).await
 }
 
 async fn login_listenbrainz(store: &Store) -> Result<Box<dyn Provider + '_>> {
@@ -237,31 +300,7 @@ async fn login_listenbrainz(store: &Store) -> Result<Box<dyn Provider + '_>> {
             t!("Copy your {}", bold(tr("user token"))),
         ],
     );
-    loop {
-        let input = Password::new(tr("User token:"))
-            .without_confirmation()
-            .with_display_mode(PasswordDisplayMode::Masked)
-            .with_validator(|v: &str| {
-                Ok(if listenbrainz::is_id(v.trim()) {
-                    Validation::Valid
-                } else {
-                    Validation::Invalid(tr("That doesn't look right: it's 36 characters, with dashes").into())
-                })
-            })
-            .prompt()?;
-        let token = input.trim().to_string();
-        let live = Live::spinner(&t!("Connecting to {}", brand(Service::Listenbrainz)));
-        let result = open_listenbrainz(&token).await;
-        drop(live);
-        match result {
-            Ok(provider) => {
-                store.edit_credentials(|c| c.listenbrainz = Some(token))?;
-                return Ok(Box::new(provider));
-            }
-            Err(e) if matches!(e.downcast_ref(), Some(Stop::Auth(_))) => ui::warn(&t!("{}. Try copying it again", e)),
-            Err(e) => return Err(e),
-        }
-    }
+    ask_secret(Service::Listenbrainz, tr("User token:"), tr("That doesn't look right: it's 36 characters, with dashes"), store).await
 }
 
 async fn login_apple(store: &Store) -> Result<Box<dyn Provider + '_>> {
@@ -292,7 +331,7 @@ async fn login_apple(store: &Store) -> Result<Box<dyn Provider + '_>> {
 }
 
 async fn login_spotify(store: &Store) -> Result<Box<dyn Provider + '_>> {
-    let client_id = match env("NULLCONVERT_SPOTIFY_CLIENT_ID").or(store.credentials()?.spotify_client_id) {
+    let client_id = match known_app(Service::Spotify, store)? {
         Some(id) => id,
         None => {
             steps(
@@ -306,8 +345,7 @@ async fn login_spotify(store: &Store) -> Result<Box<dyn Provider + '_>> {
             ui::note(tr("Spotify only allows this if the account that makes the app has Premium"));
             Text::new(tr("Client ID:"))
                 .with_validator(|id: &str| {
-                    let id = id.trim();
-                    Ok(if id.len() == 32 && id.bytes().all(|b| b.is_ascii_hexdigit()) {
+                    Ok(if read_secret(Service::Spotify, id).is_some() {
                         Validation::Valid
                     } else {
                         Validation::Invalid(tr("That doesn't look right: a Client ID is 32 letters and digits").into())
@@ -316,18 +354,7 @@ async fn login_spotify(store: &Store) -> Result<Box<dyn Provider + '_>> {
                 .prompt()?
         }
     };
-    let client_id = client_id.trim().to_string();
-    let hosts = hosts();
-    let token = {
-        let mut live = None;
-        spotify::login(&hosts, &client_id, |url| live = Some(open_browser(url))).await?
-    };
-    let provider = Spotify::connect(hosts, client_id.clone(), token.clone(), store).await?;
-    store.edit_credentials(|c| {
-        c.spotify_client_id = Some(client_id);
-        c.spotify = Some(token);
-    })?;
-    Ok(Box::new(provider))
+    approve(Service::Spotify, client_id.trim().to_string(), store).await
 }
 
 /// Accepts the bare value as well as `arl=...;` copied from a cookie header.
@@ -349,30 +376,7 @@ async fn login_deezer(store: &Store) -> Result<Box<dyn Provider + '_>> {
     );
     ui::note(tr("Deezer gives out no app keys, so this uses your own browser login"));
     ui::note(tr("Treat that value like a password. It's saved on this computer and only sent to deezer.com"));
-    loop {
-        let input = Password::new("arl:")
-            .without_confirmation()
-            .with_display_mode(PasswordDisplayMode::Masked)
-            .with_validator(|v: &str| {
-                Ok(match read_arl(v) {
-                    Some(_) => Validation::Valid,
-                    None => Validation::Invalid(tr("That doesn't look right: it's a long row of letters and digits").into()),
-                })
-            })
-            .prompt()?;
-        let arl = read_arl(&input).expect("validated");
-        let live = Live::spinner(&t!("Connecting to {}", brand(Service::Deezer)));
-        let result = open_deezer(&arl).await;
-        drop(live);
-        match result {
-            Ok(provider) => {
-                store.edit_credentials(|c| c.deezer_arl = Some(arl))?;
-                return Ok(Box::new(provider));
-            }
-            Err(e) if matches!(e.downcast_ref(), Some(Stop::Auth(_))) => ui::warn(&t!("{}. Try copying it again", e)),
-            Err(e) => return Err(e),
-        }
-    }
+    ask_secret(Service::Deezer, "arl:", tr("That doesn't look right: it's a long row of letters and digits"), store).await
 }
 
 #[cfg(test)]

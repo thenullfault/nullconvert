@@ -1,0 +1,61 @@
+# One system of the desktop app: build it, and attach it to the release.
+name: App for one system
+on:
+  workflow_call:
+    inputs:
+      os: { type: string, required: true }
+      target: { type: string, required: true }
+      bundles: { type: string, required: true }
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ${{ inputs.os }}
+    outputs:
+      name: ${{ steps.name.outputs.name }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: desktop
+    steps:
+      - id: name
+        working-directory: .
+        run: echo "name=app-$RUNNER_OS" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev librsvg2-dev patchelf file
+      - if: runner.os == 'macOS'
+        run: rustup target add x86_64-apple-darwin aarch64-apple-darwin
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npx tauri build --target "${{ inputs.target }}" --bundles "${{ inputs.bundles }}" -- --locked
+      - run: |
+          mkdir out
+          cd "target/${{ inputs.target }}/release/bundle"
+          for f in nsis/*.exe dmg/*.dmg appimage/*.AppImage deb/*.deb; do
+            [ -f "$f" ] && cp "$f" "$GITHUB_WORKSPACE/desktop/out/nullconvert-app.${f##*.}"
+          done
+          ls -l "$GITHUB_WORKSPACE/desktop/out"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ${{ steps.name.outputs.name }}
+          path: desktop/out/*
+  attach:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: build
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: ${{ needs.build.outputs.name }}
+          path: app
+      - run: |
+          for _ in $(seq 60); do gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1 && break; sleep 20; done
+          cd app
+          for f in nullconvert-app.*; do sha256sum "$f" > "$f.sha256"; done
+          gh release upload "$GITHUB_REF_NAME" * --repo "$GITHUB_REPOSITORY" --clobber
+        env:
+          GH_TOKEN: ${{ github.token }}

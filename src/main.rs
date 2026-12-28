@@ -460,8 +460,10 @@ impl Report {
 }
 
 /// Names come from other people. A leading quote keeps spreadsheets from running
-/// one that looks like a formula.
+/// one that looks like a formula. Excel splits on semicolons in many countries, so
+/// those go too: otherwise the rest of a name could become a cell of its own.
 fn csv_cell(text: &str) -> String {
+    let text = text.replace([';', '\t', '\r', '\n'], ",");
     let formula = text.trim_start().starts_with(['=', '+', '-', '@', '＝', '＋', '－', '＠']);
     format!("\"{}{}\"", if formula { "'" } else { "" }, text.replace('"', "\"\""))
 }
@@ -475,5 +477,6 @@ mod tests {
         assert_eq!(csv_cell("say \"hi\", ok"), "\"say \"\"hi\"\", ok\"");
         assert_eq!(csv_cell("=HYPERLINK(1)"), "\"'=HYPERLINK(1)\"");
         assert_eq!(csv_cell(" @cmd"), "\"' @cmd\"");
+        assert_eq!(csv_cell("x;=1+1;y"), "\"x,=1+1,y\"");
     }
 }

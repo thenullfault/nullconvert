@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'none'; form-action 'none'">
+<title>nullconvert: move playlists between music services</title>
+<meta name="description" content="A free command that moves playlists, liked songs, albums and artists between Spotify, Deezer, YouTube Music, Tidal, Apple Music and ListenBrainz.">
+<meta property="og:title" content="nullconvert">
+<meta property="og:description" content="Move your music between Spotify, Deezer, YouTube Music, Tidal, Apple Music and ListenBrainz.">
+<meta property="og:image" content="https://thenullfault.github.io/nullconvert/demo.png">
+<link rel="icon" href="icon.svg">
+<link rel="preload" href="bricolage.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+<a class="skip" href="#install">Skip to install</a>
+
+<header>
+  <h1 class="say" aria-label="nullconvert, from one music service to another">
+    <span class="cmd">nullconvert</span>
+    <span class="slot spotify"><select id="from" aria-label="Move from"></select><b>spotify</b></span>
+    <span class="slot deezer"><select id="to" aria-label="Move to"></select><b>deezer</b></span>
+  </h1>
+  <div class="lead">
+    <p>That's the whole command. It finds each song on the other service and builds the playlist there. Run it again later and it only adds what's new.</p>
+    <button type="button" class="copy" data-copy="nullconvert spotify deezer" id="copy-main">Copy the command</button>
+  </div>
+</header>
+
+<main>
+<figure>
+  <video src="demo.mp4" poster="demo.png" width="1592" height="1182" autoplay muted loop playsinline controls aria-label="nullconvert in a terminal: three playlists are picked and converted from Spotify to Deezer, with a progress bar for each"></video>
+  <figcaption>Recorded with the real program and made-up music.</figcaption>
+</figure>
+
+<section id="install">
+  <h2>Install</h2>
+  <div class="ways">
+    <div class="way"><h3>Windows</h3><p>In PowerShell:</p><div class="line"><code>irm https://raw.githubusercontent.com/thenullfault/nullconvert/main/install.ps1 | iex</code><button type="button" class="copy">Copy</button></div>
+      <p>Or with Scoop:</p><div class="line"><code>scoop bucket add thenullfault https://github.com/thenullfault/scoop-bucket; scoop install nullconvert</code><button type="button" class="copy">Copy</button></div></div>
+    <div class="way"><h3>macOS and Linux</h3><p>In a terminal:</p><div class="line"><code>curl -fsSL https://raw.githubusercontent.com/thenullfault/nullconvert/main/install.sh | sh</code><button type="button" class="copy">Copy</button></div>
+      <p>Or with Homebrew:</p><div class="line"><code>brew install thenullfault/tap/nullconvert</code><button type="button" class="copy">Copy</button></div></div>
+  </div>
+  <p class="note">Open a new terminal afterwards. Later on, <code>nullconvert update</code> gets the newest version.</p>
+</section>
+
+<section id="signin">
+  <h2>Sign in once per service</h2>
+  <p class="intro">nullconvert asks for this the first time and then remembers it on your computer, encrypted if your system has a keychain (Windows, macOS and most Linux desktops do). There is no nullconvert server: your logins only go to the service they belong to.</p>
+
+  <details class="spotify" id="spotify" open><summary>Spotify <span>free app, needs Premium</span></summary><div class="guide">
+    <ol><li>Open <a href="https://developer.spotify.com/dashboard">developer.spotify.com/dashboard</a> and press <b>Create app</b>.</li><li>Name it anything. As redirect URI, enter <code>http://127.0.0.1:8898/callback</code>.</li><li>Tick <b>Web API</b>, save, and copy the <b>Client ID</b> into nullconvert.</li><li>Your browser opens. Press <b>Agree</b>.</li></ol>
+    <svg viewBox="0 0 360 220" role="img" aria-label="A form with a name, the redirect URI and a ticked Web API box"><rect class="win" width="360" height="220" rx="10"/><text x="20" y="32" class="big">Create app</text><text x="20" y="58">App name</text><rect class="field" x="20" y="64" width="320" height="26" rx="4"/><text x="30" y="82">my converter</text><text x="20" y="112">Redirect URI</text><rect class="field hit" x="20" y="118" width="320" height="26" rx="4"/><text x="30" y="136" class="mono">http://127.0.0.1:8898/callback</text><rect class="hit" x="20" y="160" width="16" height="16" rx="3"/><path class="tick" d="m24 168 3 4 6-8"/><text x="44" y="173">Web API</text><rect class="btn" x="270" y="180" width="70" height="26" rx="13"/><text x="305" y="198" text-anchor="middle" class="on">Save</text></svg>
+  </div></details>
+
+  <details class="deezer" id="deezer" open><summary>Deezer <span>a cookie from your browser</span></summary><div class="guide">
+    <ol><li>Log in at <a href="https://www.deezer.com">deezer.com</a>.</li><li>Press <kbd>F12</kbd> and open <b>Application › Cookies</b>. In Firefox it's <b>Storage › Cookies</b>.</li><li>Copy the value of the cookie called <code>arl</code> into nullconvert.</li></ol>
+    <svg viewBox="0 0 360 220" role="img" aria-label="The browser's list of cookies, with the row called arl marked"><rect class="win" width="360" height="220" rx="10"/><text x="20" y="28">Elements</text><text x="88" y="28">Network</text><text x="150" y="28" class="big sm">Application</text><path class="rule" d="M0 40h360M110 40v180"/><text x="16" y="64">Storage</text><text x="16" y="88" class="big sm">Cookies</text><text x="24" y="110">deezer.com</text><text x="124" y="64">Name</text><text x="200" y="64">Value</text><path class="rule" d="M110 74h250"/><text x="124" y="96" class="mono">sid</text><text x="200" y="96" class="mono">fr1c0…</text><rect class="hit" x="114" y="106" width="240" height="26" rx="4"/><text x="124" y="124" class="mono">arl</text><text x="200" y="124" class="mono">8f3a51c0e7b2…</text><text x="124" y="154" class="mono">dzr_uniq</text><text x="200" y="154" class="mono">dzr_u…</text></svg>
+    <p class="warn">Treat this cookie like a password. Deezer has no way in for new apps, so this uses the same private interface as its own web player. Deezer can change that at any time, and its terms may not allow it.</p>
+  </div></details>
+
+  <details class="youtube" id="youtube"><summary>YouTube Music <span>a cookie from your browser</span></summary><div class="guide">
+    <ol><li>Open <a href="https://music.youtube.com">music.youtube.com</a> and make sure you're logged in.</li><li>Press <kbd>F12</kbd>, open <b>Network</b>, and type <code>browse</code> in its filter.</li><li>Click <b>Library</b> on the page, then the first line that appears in the list.</li><li>Under <b>Request Headers</b>, copy the whole value of <code>cookie</code>.</li></ol>
+    <svg viewBox="0 0 360 220" role="img" aria-label="The browser's network list, with the browse line and the cookie header marked"><rect class="win" width="360" height="220" rx="10"/><text x="20" y="28">Elements</text><text x="88" y="28" class="big sm">Network</text><path class="rule" d="M0 40h360M130 76v144M0 76h360"/><rect class="field" x="14" y="47" width="110" height="22" rx="4"/><text x="22" y="63" class="mono">browse</text><rect class="hit" x="8" y="86" width="116" height="24" rx="4"/><text x="16" y="103" class="mono">browse?pretty…</text><text x="144" y="102" class="big sm">Request Headers</text><text x="144" y="128" class="mono">accept: */*</text><rect class="hit" x="138" y="138" width="212" height="26" rx="4"/><text x="144" y="156" class="mono">cookie: VISITOR_INFO…</text><text x="144" y="184" class="mono">origin: https://music…</text></svg>
+    <p class="warn">This cookie gives access to your whole Google account. Never share it. YouTube Music has no official way in for apps, so this is unofficial too.</p>
+  </div></details>
+
+  <details class="tidal" id="tidal"><summary>Tidal <span>free app</span></summary><div class="guide">
+    <ol><li>Open <a href="https://developer.tidal.com/dashboard">developer.tidal.com/dashboard</a>, log in and press <b>Create app</b>.</li><li>In its settings, add the redirect URI <code>http://127.0.0.1:8898/callback</code>.</li><li>Enable the scopes for user, collection, playlists and search.</li><li>Save, and copy the <b>Client ID</b> into nullconvert.</li></ol>
+    <svg viewBox="0 0 360 220" role="img" aria-label="App settings with the redirect URI and four scopes switched on"><rect class="win" width="360" height="220" rx="10"/><text x="20" y="32" class="big">App settings</text><text x="20" y="60">Redirect URI</text><rect class="field hit" x="20" y="66" width="320" height="26" rx="4"/><text x="30" y="84" class="mono">http://127.0.0.1:8898/callback</text><text x="20" y="120">Scopes</text><g class="hits"><rect class="hit" x="20" y="130" width="70" height="24" rx="12"/><rect class="hit" x="98" y="130" width="86" height="24" rx="12"/><rect class="hit" x="192" y="130" width="80" height="24" rx="12"/><rect class="hit" x="280" y="130" width="60" height="24" rx="12"/></g><g text-anchor="middle"><text x="55" y="146">user</text><text x="141" y="146">collection</text><text x="232" y="146">playlists</text><text x="310" y="146">search</text></g><rect class="btn" x="270" y="180" width="70" height="26" rx="13"/><text x="305" y="198" text-anchor="middle" class="on">Save</text></svg>
+    <p class="warn">Tidal has no private playlists: anyone with the link can open them.</p>
+  </div></details>
+
+  <details class="apple" id="apple"><summary>Apple Music <span>paid developer account, or a file</span></summary><div class="guide">
+    <ol><li><b>Without paying:</b> in the Music app on a Mac or PC, pick a playlist and choose <b>File › Library › Export Playlist</b>.</li><li>Run <code>nullconvert import spotify playlist.txt</code>.</li></ol>
+    <svg viewBox="0 0 360 220" role="img" aria-label="The Music app's File menu, with Export Playlist marked"><rect class="win" width="360" height="220" rx="10"/><text x="20" y="28" class="big sm">Music</text><text x="70" y="28">File</text><text x="108" y="28">Edit</text><path class="rule" d="M0 40h360"/><rect class="field" x="60" y="44" width="110" height="110" rx="6"/><text x="74" y="68">New</text><text x="74" y="94">Library  ›</text><text x="74" y="120">Import…</text><rect class="field" x="172" y="70" width="160" height="92" rx="6"/><text x="186" y="94">Update Library</text><rect class="hit" x="178" y="104" width="148" height="24" rx="4"/><text x="186" y="121">Export Playlist…</text><text x="186" y="148">Get Track Names</text></svg>
+    <p class="warn">Moving music <em>to</em> Apple Music needs a key from the Apple Developer Program, about $99 a year. If you have one, <code>nullconvert login apple</code> shows the steps.</p>
+  </div></details>
+
+  <details class="listenbrainz" id="listenbrainz"><summary>ListenBrainz <span>free token</span></summary><div class="guide">
+    <ol><li>Log in at <a href="https://listenbrainz.org/settings/">listenbrainz.org/settings</a>.</li><li>Copy your <b>user token</b> into nullconvert.</li></ol>
+    <svg viewBox="0 0 360 220" role="img" aria-label="The settings page, with the user token marked"><rect class="win" width="360" height="220" rx="10"/><text x="20" y="36" class="big">Settings</text><text x="20" y="80">User token</text><rect class="field hit" x="20" y="88" width="240" height="28" rx="4"/><text x="30" y="107" class="mono">3f1c9a52-7b0e-4d…</text><rect class="btn" x="270" y="88" width="70" height="28" rx="14"/><text x="305" y="107" text-anchor="middle" class="on">Copy</text></svg>
+  </div></details>
+</section>
+
+<section id="more">
+  <h2>What else it does</h2>
+  <dl>
+    <div><dt>Take it back</dt><dd><code>nullconvert undo</code><p>Removes what the last run added, and nothing else.</p></dd></div>
+    <div><dt>Bring everything</dt><dd><code>nullconvert spotify deezer --everything</code><p>Playlists, liked songs, saved albums and the artists you follow.</p></dd></div>
+    <div><dt>Keep them the same</dt><dd><code>nullconvert sync add spotify deezer</code><p>Then <code>sync schedule 6h</code> on your computer, or the <a href="https://github.com/thenullfault/nullconvert#on-a-server">container on a server</a>.</p></dd></div>
+    <div><dt>Playlists that fill themselves</dt><dd><code>nullconvert smart add spotify "Fresh finds" --added 30d</code><p>By artist, year, length or when you added a song.</p></dd></div>
+    <div><dt>Share with anyone</dt><dd><code>nullconvert share spotify "Road trip"</code><p>Makes a page where every song links to each service.</p></dd></div>
+    <div><dt>See what you listen to</dt><dd><code>nullconvert stats spotify</code><p>Top artists, decades, and playlists that overlap.</p></dd></div>
+    <div><dt>Look around</dt><dd><code>nullconvert browse</code><p>A full-screen view of your library.</p></dd></div>
+  </dl>
+  <img src="browse.png" width="1400" height="790" loading="lazy" alt="The full-screen view: playlists on the left, the songs of the selected one on the right">
+  <p class="note">It moves playlists, not music files: it never downloads audio. YouTube Music, Tidal, Apple Music and ListenBrainz are newer and less tested, so try a small playlist first.</p>
+</section>
+</main>
+
+<footer><p>Free and open source, under the MIT license. Not connected to any of the services named here.</p>
+<p><a href="https://github.com/thenullfault/nullconvert">Code and full manual</a> <a href="https://github.com/thenullfault/nullconvert/releases/latest">Downloads</a> <a href="https://github.com/thenullfault/nullconvert/issues">Report a problem</a></p></footer>
+<script src="site.js"></script>
+</html>

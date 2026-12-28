@@ -278,7 +278,7 @@ impl Target<'_> {
 }
 
 /// Fetch a cover image, if it's a JPEG of a reasonable size.
-async fn image(url: &str) -> Option<Vec<u8>> {
+pub async fn image(url: &str) -> Option<Vec<u8>> {
     if !url.starts_with("https://") {
         return None;
     }

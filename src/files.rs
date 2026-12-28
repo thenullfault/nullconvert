@@ -156,7 +156,8 @@ fn to_csv(from: Service, playlist: &Playlist, tracks: &[Track]) -> Result<Vec<u8
 fn to_m3u(from: Service, playlist: &Playlist, tracks: &[Track]) -> String {
     let mut out = format!("#EXTM3U\n#PLAYLIST:{}\n", playlist.name);
     for t in tracks {
-        let link = track_link(from, &t.id).unwrap_or_else(|| t.label());
+        // A name on the location line could pass for a path on someone's network.
+        let link = track_link(from, &t.id).unwrap_or_else(|| format!("{}.mp3", file_name(&t.label())));
         out.push_str(&format!("#EXTINF:{},{} - {}\n{link}\n", t.duration_ms / 1000, t.artists.join(", "), t.title));
     }
     out

@@ -3,6 +3,8 @@ on:
   push:
     branches: [main]
   pull_request:
+  # Also tests on a Mac. By hand only: GitHub's Macs can take hours to become available.
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
@@ -10,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-15-intel, windows-latest]
+        os: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["ubuntu-latest","windows-latest","macos-15-intel"]' || '["ubuntu-latest","windows-latest"]') }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -18,3 +20,12 @@ jobs:
           persist-credentials: false
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
+  mac-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - run: rustup target add aarch64-apple-darwin
+      - run: sudo pip3 install --break-system-packages cargo-zigbuild==0.25.0 ziglang==0.17.1
+      - run: cargo zigbuild --locked --tests --target aarch64-apple-darwin

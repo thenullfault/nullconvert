@@ -30,6 +30,7 @@ enum Depth {
 
 static DEPTH: OnceLock<Depth> = OnceLock::new();
 static STILL: AtomicBool = AtomicBool::new(false);
+static UNATTENDED: AtomicBool = AtomicBool::new(false);
 
 pub fn init(still: bool) {
     // Asking for the features also switches on escape codes in older Windows consoles.
@@ -74,9 +75,15 @@ pub fn init(still: bool) {
     );
 }
 
+/// Never ask anything: a scheduled run can have a console with nobody behind it.
+pub fn unattended() {
+    UNATTENDED.store(true, Ordering::Relaxed);
+}
+
 /// Whether there is someone to ask questions.
 pub fn interactive() -> bool {
-    std::io::stdin().is_terminal() && std::io::stderr().is_terminal() && std::io::stdout().is_terminal()
+    !UNATTENDED.load(Ordering::Relaxed)
+        && std::io::stdin().is_terminal() && std::io::stderr().is_terminal() && std::io::stdout().is_terminal()
 }
 
 pub fn paint(text: &str, (r, g, b): Rgb) -> String {

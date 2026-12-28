@@ -9,9 +9,10 @@ use std::sync::Mutex;
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
-use crate::history::History;
+use crate::history::{History, private_dir};
 use crate::model::Service;
 use crate::net::unix;
+use crate::sync::Pair;
 
 #[derive(Default, Clone, Serialize, Deserialize)]
 #[serde(default)]
@@ -43,6 +44,7 @@ pub struct Store {
     credentials: Mutex<Credentials>,
     matches: Mutex<HashMap<String, Match>>,
     links: Mutex<HashMap<String, Vec<String>>>,
+    syncs: Mutex<Vec<Pair>>,
     pub history: History,
 }
 
@@ -59,8 +61,14 @@ impl Store {
     }
 
     pub fn at(dir: PathBuf) -> Result<Self> {
-        fs::create_dir_all(&dir).with_context(|| format!("could not create {}", dir.display()))?;
+        private_dir(&dir).with_context(|| format!("could not create {}", dir.display()))?;
+        let syncs = dir.join("syncs.json");
         Ok(Store {
+            // Unlike the rest this can't be rebuilt, so a damaged file is reported.
+            syncs: Mutex::new(match fs::read(&syncs) {
+                Ok(bytes) => serde_json::from_slice(&bytes).with_context(|| format!("{} is damaged", syncs.display()))?,
+                Err(_) => Vec::new(),
+            }),
             credentials: Mutex::new(load(&dir.join("credentials.json"))),
             matches: Mutex::new(load(&dir.join("matches.json"))),
             links: Mutex::new(load(&dir.join("links.json"))),
@@ -96,6 +104,27 @@ impl Store {
 
     pub fn flush(&self) -> Result<()> {
         save(&self.dir.join("matches.json"), &*self.matches.lock().unwrap())
+    }
+
+    pub fn syncs(&self) -> Vec<Pair> {
+        self.syncs.lock().unwrap().clone()
+    }
+
+    pub fn edit_syncs<T>(&self, edit: impl FnOnce(&mut Vec<Pair>) -> T) -> Result<T> {
+        let mut syncs = self.syncs.lock().unwrap();
+        let result = edit(&mut syncs);
+        save(&self.dir.join("syncs.json"), &*syncs)?;
+        Ok(result)
+    }
+
+    /// Keep other runs out until the returned file is dropped. `None` if one is busy.
+    pub fn lock(&self) -> Result<Option<fs::File>> {
+        let file = fs::File::create(self.dir.join("lock"))?;
+        match file.try_lock() {
+            Ok(()) => Ok(Some(file)),
+            Err(fs::TryLockError::WouldBlock) => Ok(None),
+            Err(fs::TryLockError::Error(e)) => Err(e).context("could not lock the data folder"),
+        }
     }
 
     /// Playlists an earlier run made for this source playlist.

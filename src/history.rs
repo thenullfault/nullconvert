@@ -22,6 +22,7 @@ pub enum Change {
     Added { playlist: String, name: String, ids: Vec<String> },
     Removed { playlist: String, name: String, ids: Vec<String> },
     Liked { ids: Vec<String> },
+    Unliked { ids: Vec<String> },
     Saved { kind: Kind, ids: Vec<String> },
 }
 
@@ -54,9 +55,13 @@ impl History {
         let write = || -> Result<()> {
             let mut file = self.file.lock().unwrap();
             if file.is_none() {
-                fs::create_dir_all(&self.dir)?;
+                private_dir(&self.dir)?;
                 let path = self.dir.join(format!("{}.jsonl", self.started));
-                *file = Some(fs::OpenOptions::new().append(true).create(true).open(path)?);
+                let mut options = fs::OpenOptions::new();
+                options.append(true).create(true);
+                #[cfg(unix)]
+                std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+                *file = Some(options.open(path)?);
             }
             let mut line = serde_json::to_vec(&Step { service, change })?;
             line.push(b'\n');
@@ -65,6 +70,14 @@ impl History {
         };
         write().context("could not write the history needed for undo")
     }
+}
+
+/// Make a folder only its owner can look into.
+pub fn private_dir(dir: &Path) -> std::io::Result<()> {
+    fs::create_dir_all(dir)?;
+    #[cfg(unix)]
+    fs::set_permissions(dir, std::os::unix::fs::PermissionsExt::from_mode(0o700))?;
+    Ok(())
 }
 
 /// Runs that changed something and weren't undone, newest first.
@@ -99,15 +112,40 @@ impl Run {
         found
     }
 
+    pub fn created(&self) -> HashSet<(Service, &str)> {
+        self.steps
+            .iter()
+            .filter_map(|s| match &s.change {
+                Change::Created { playlist, .. } => Some((s.service, playlist.as_str())),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The playlists it changed. Liked songs count as one.
+    pub fn playlists(&self) -> HashSet<(Service, &str)> {
+        self.steps
+            .iter()
+            .filter_map(|s| match &s.change {
+                Change::Created { playlist, .. } | Change::Added { playlist, .. } | Change::Removed { playlist, .. } => {
+                    Some((s.service, playlist.as_str()))
+                }
+                Change::Liked { .. } | Change::Unliked { .. } => Some((s.service, "liked")),
+                Change::Saved { .. } => None,
+            })
+            .collect()
+    }
+
     /// What this run did, in words.
     pub fn summary(&self) -> String {
-        let (mut made, mut added, mut removed, mut liked, mut albums, mut artists) = (0, 0, 0, 0, 0, 0);
+        let (mut made, mut added, mut removed, mut liked, mut unliked, mut albums, mut artists) = (0, 0, 0, 0, 0, 0, 0);
         for step in &self.steps {
             match &step.change {
                 Change::Created { .. } => made += 1,
                 Change::Added { ids, .. } => added += ids.len(),
                 Change::Removed { ids, .. } => removed += ids.len(),
                 Change::Liked { ids } => liked += ids.len(),
+                Change::Unliked { ids } => unliked += ids.len(),
                 Change::Saved { kind: Kind::Album, ids } => albums += ids.len(),
                 Change::Saved { kind: Kind::Artist, ids } => artists += ids.len(),
             }
@@ -117,6 +155,7 @@ impl Run {
             (added, "track", "added"),
             (removed, "track", "removed"),
             (liked, "song", "liked"),
+            (unliked, "song", "unliked"),
             (albums, "album", "saved"),
             (artists, "artist", "followed"),
         ]
@@ -199,6 +238,11 @@ impl Run {
                 Change::Liked { ids } => {
                     for batch in ids.chunks(on.batch(true)) {
                         on.unlike(batch).await?;
+                    }
+                }
+                Change::Unliked { ids } => {
+                    for batch in ids.chunks(on.batch(true)) {
+                        on.like(batch).await?;
                     }
                 }
                 Change::Saved { kind, ids } => {

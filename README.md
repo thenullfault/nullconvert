@@ -74,6 +74,23 @@ nullconvert import deezer songs.csv              # turn files into playlists
 
 For scripts, `NULLCONVERT_DEEZER_ARL` replaces the saved Deezer login and `NULLCONVERT_HOME` changes where data is kept.
 
+## Keep playlists in sync
+
+```sh
+nullconvert sync add spotify deezer "Road trip"          # Deezer follows Spotify
+nullconvert sync add spotify deezer "Road trip" --both   # changes go both ways
+nullconvert sync                                         # update everything now
+nullconvert sync schedule 6h                             # do it automatically (30m, 1h, 6h, daily, off)
+nullconvert sync list                                    # what is synced, and how it went
+nullconvert sync remove 1                                # stop syncing; both playlists stay
+```
+
+Songs you remove on one side are removed on the other side too. In one direction, only the copy changes, and songs you added to the copy yourself stay. The first sync never removes anything.
+
+If most of a playlist suddenly disappears, nullconvert stops and asks you to confirm with `nullconvert sync run --force`. `nullconvert undo` works for syncs too.
+
+The schedule uses what your system already has (Task Scheduler, launchd, systemd or cron), so nothing keeps running in the background.
+
 ## How tracks are matched
 
 1. By ISRC, the code that identifies a recording. This is exact.

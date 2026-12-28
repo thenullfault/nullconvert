@@ -4,8 +4,9 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use reqwest::{Client, RequestBuilder, Response, StatusCode};
+use serde_json::Value;
 use tokio::time::{Instant, sleep, sleep_until};
 
 /// Longest rate-limit pause we sit through; beyond it the run stops and can be resumed.
@@ -124,6 +125,26 @@ pub async fn send(
                 return Err(e.without_url()).with_context(|| format!("could not reach {service}"));
             }
         }
+    }
+}
+
+/// The JSON in an answer. Damaged answers are errors: taking half a playlist for a
+/// whole one would make a sync remove songs. Refusals may hold anything.
+pub async fn json(service: &str, response: Response) -> Result<Value> {
+    let fine = response.status().is_success();
+    let bytes = match response.bytes().await {
+        Ok(bytes) => bytes,
+        Err(_) if !fine => return Ok(Value::Null),
+        Err(e) => return Err(e.without_url()).with_context(|| format!("{service}'s answer was cut off")),
+    };
+    // Some changes are confirmed with an empty answer.
+    if bytes.iter().all(u8::is_ascii_whitespace) {
+        return Ok(Value::Null);
+    }
+    match serde_json::from_slice(&bytes) {
+        Ok(value) => Ok(value),
+        Err(_) if !fine => Ok(Value::Null),
+        Err(_) => bail!("{service} sent an unreadable answer"),
     }
 }
 

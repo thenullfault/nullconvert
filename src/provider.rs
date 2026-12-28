@@ -27,6 +27,10 @@ pub trait Provider: Send + Sync {
         1
     }
 
+    /// Whether even a playlist that isn't public opens for anyone with its link.
+    fn exposes(&self) -> bool {
+        false
+    }
     /// Whether apps may take things away again.
     fn removes(&self) -> bool {
         true

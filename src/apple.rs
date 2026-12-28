@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 use tokio::net::TcpListener;
 
 use crate::model::{Item, Kind, Playlist, Service, Track, clean, clean_isrc};
-use crate::net::{Gate, Stop, client, send, unix};
+use crate::net::{Gate, Stop, client, json as read_json, send, unix};
 use crate::oauth::{self, page, read_request, reply};
 use crate::provider::{Provider, Tracks};
 use crate::store::AppleLogin;
@@ -129,7 +129,7 @@ impl Apple {
         })
         .await?;
         let status = response.status();
-        let value: Value = response.json().await.unwrap_or_default();
+        let value = read_json("Apple Music", response).await?;
         if status.is_success() {
             return Ok(value);
         }
@@ -151,10 +151,12 @@ impl Apple {
             let mut page = match self.get(path, &query).await {
                 Ok(page) => page,
                 // How Apple says that a list is empty.
-                Err(e) if e.downcast_ref::<Failed>().is_some_and(|f| f.status == StatusCode::NOT_FOUND) => return Ok(found),
+                Err(e) if found.is_empty() && e.downcast_ref::<Failed>().is_some_and(|f| f.status == StatusCode::NOT_FOUND) => return Ok(found),
                 Err(e) => return Err(e),
             };
-            let Value::Array(list) = page["data"].take() else { return Ok(found) };
+            let Value::Array(list) = page["data"].take() else {
+                bail!("Apple Music sent only part of the list. Try again later");
+            };
             let empty = list.is_empty();
             found.extend(list);
             if empty || page["next"].is_null() {
@@ -451,6 +453,14 @@ mod tests {
         assert_eq!((read.tracks.len(), read.skipped), (2, 1));
         assert_eq!((read.tracks[0].id.as_str(), read.tracks[0].isrc.as_deref()), ("11", Some("GBDUW0000059")));
         assert_eq!(read.tracks[1].id, "i.2");
+        // A damaged answer is not an empty playlist.
+        for (id, body) in [("p.html", "<html>"), ("p.odd", "{}")] {
+            Mock::given(path(format!("/me/library/playlists/{id}/tracks")))
+                .respond_with(ResponseTemplate::new(200).set_body_string(body))
+                .mount(&server)
+                .await;
+            assert!(apple.tracks(&Playlist::with_id(id)).await.is_err());
+        }
         // A playlist without songs is "not found".
         assert!(apple.tracks(&Playlist::with_id("p.empty")).await.unwrap().tracks.is_empty());
         assert_eq!(apple.add("p.1", &["11", "bad"].map(String::from)).await.unwrap(), ["bad"]);

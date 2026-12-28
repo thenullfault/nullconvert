@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use sha1::{Digest, Sha1};
 
 use crate::model::{Item, Kind, Playlist, Service, Track, clean};
-use crate::net::{Gate, Stop, client, send, unix};
+use crate::net::{Gate, Stop, client, json as read_json, send, unix};
 use crate::provider::{Provider, Tracks};
 
 const SITE: &str = "https://music.youtube.com";
@@ -91,7 +91,7 @@ impl Youtube {
         })
         .await?;
         let status = response.status();
-        let answer: Value = response.json().await.unwrap_or_default();
+        let answer = read_json("YouTube Music", response).await?;
         if status.as_u16() == 401 {
             return Err(Stop::Auth("Your YouTube Music login has expired".into()).into());
         }
@@ -117,7 +117,11 @@ impl Youtube {
 
     /// A page and everything that loads while scrolling down.
     async fn pages(&self, id: &str) -> Result<Vec<Value>> {
-        let mut pages = vec![self.call("browse", json!({"browseId": id}), &[], true).await?];
+        let first_page = self.call("browse", json!({"browseId": id}), &[], true).await?;
+        if first_page.is_null() {
+            bail!("YouTube Music sent an empty answer. Try again later");
+        }
+        let mut pages = vec![first_page];
         loop {
             let last = pages.last().expect("starts with one");
             let list = list_of(last);
@@ -129,8 +133,11 @@ impl Youtube {
                 return Ok(pages);
             };
             let next = self.call("browse", body, &query, true).await?;
-            if list_of(&next).is_none_or(|l| rows(l).is_empty()) {
-                return Ok(pages);
+            // More was promised, so an answer without a list isn't the end of it.
+            match list_of(&next) {
+                None => bail!("YouTube Music sent only part of the list. Try again later"),
+                Some(list) if rows(list).is_empty() => return Ok(pages),
+                Some(_) => {}
             }
             pages.push(next);
         }
@@ -591,6 +598,12 @@ mod tests {
         let one = &read.tracks[0];
         assert_eq!((read.skipped, one.duration_ms, one.album.as_str()), (1, 200_000, "The Album"));
         assert_eq!(one.artists, ["Anna", "Bo"]);
+
+        // More songs were promised, but never came.
+        let more = json!({"continuationItemRenderer": {"continuationEndpoint": {"continuationCommand": {"token": "lost"}}}});
+        on("browse", json!({"browseId": "VLcut"}), json!({"musicPlaylistShelfRenderer": {"contents": [row("v1", "s1", "One"), more]}})).await;
+        on("browse", json!({"continuation": "lost"}), json!({})).await;
+        assert!(youtube.tracks(&Playlist::with_id("cut")).await.is_err());
 
         assert_eq!(youtube.add("p", &["a", "bad"].map(String::from)).await.unwrap(), ["bad"]);
         youtube.remove("p", &["v1".to_string()]).await.unwrap();

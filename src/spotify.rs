@@ -105,10 +105,15 @@ impl<'a> Spotify<'a> {
             }
             // Some writes answer with an empty body.
             let bytes = response.bytes().await.map_err(|e| anyhow!("Spotify's answer was cut off: {}", e.without_url()))?;
-            let value: Value = serde_json::from_slice(&bytes).unwrap_or_default();
+            let parsed = serde_json::from_slice::<Value>(&bytes);
             if status.is_success() {
-                return Ok(value);
+                // Taking a damaged answer for an empty one would lose songs.
+                return match parsed {
+                    Err(_) if !bytes.iter().all(u8::is_ascii_whitespace) => bail!("Spotify sent an unreadable answer"),
+                    other => Ok(other.unwrap_or_default()),
+                };
             }
+            let value = parsed.unwrap_or_default();
             let why = clean(value["error"]["message"].as_str().or(std::str::from_utf8(&bytes).ok()).unwrap_or(""));
             return Err(match status {
                 StatusCode::UNAUTHORIZED => Stop::Auth(format!("Spotify login expired: {why}")).into(),

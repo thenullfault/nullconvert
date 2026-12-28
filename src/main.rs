@@ -396,6 +396,12 @@ async fn transfer(
     Ok(report.failed == 0)
 }
 
+fn warn_exposed(to: &dyn Provider) {
+    if to.exposes() {
+        ui::warn(&format!("{} has no private playlists: anyone with the link to a new one can open it", to.service()));
+    }
+}
+
 async fn transfer_to(
     from: &dyn Provider,
     to: &dyn Provider,
@@ -407,6 +413,9 @@ async fn transfer_to(
     let live = Live::spinner(&format!("Looking at {}", to.service()));
     let existing: HashMap<_, _> = to.playlists().await?.into_iter().map(|p| (p.id.clone(), p)).collect();
     drop(live);
+    if !options.dry_run && !options.public {
+        warn_exposed(to);
+    }
     let job = Job {
         from,
         target: Target { to, existing: &existing, store, public: options.public, fresh: options.new },
@@ -524,6 +533,9 @@ async fn sync(action: Option<SyncAction>, store: &Store) -> Result<bool> {
             drop(live);
             let chosen = choose(&selection, source.as_ref(), mine, &[]).await?;
             println!();
+            if !public {
+                warn_exposed(target.as_ref());
+            }
             let mut fresh = Vec::new();
             for thing in &chosen {
                 let Thing::Playlist(playlist) = thing else { continue };

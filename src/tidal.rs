@@ -2,13 +2,13 @@
 
 use std::collections::HashMap;
 
-use anyhow::{Context, Result, anyhow};
+use anyhow::{Context, Result, anyhow, bail};
 use async_trait::async_trait;
 use reqwest::{Client, Method, StatusCode};
 use serde_json::{Value, json};
 
 use crate::model::{Item, Kind, Playlist, Service, Track, clean, clean_isrc};
-use crate::net::{Gate, Stop, client, send};
+use crate::net::{Gate, Stop, client, json as read_json, send};
 use crate::oauth::{OAuth, Session};
 use crate::provider::{Provider, Tracks};
 use crate::store::{Store, Token};
@@ -110,8 +110,7 @@ impl<'a> Tidal<'a> {
                 renewed = true;
                 continue;
             }
-            let bytes = response.bytes().await.map_err(|e| anyhow!("Tidal's answer was cut off: {}", e.without_url()))?;
-            let value: Value = serde_json::from_slice(&bytes).unwrap_or_default();
+            let value = read_json("Tidal", response).await?;
             if status.is_success() {
                 return Ok(value);
             }
@@ -138,7 +137,10 @@ impl<'a> Tidal<'a> {
                 query.push(("page[cursor]", &cursor));
             }
             let mut page = self.get(path, &query).await?;
-            data.extend(take(&mut page["data"]));
+            let Value::Array(list) = page["data"].take() else {
+                bail!("Tidal sent only part of the list. Try again later");
+            };
+            data.extend(list);
             included.extend(take(&mut page["included"]));
             let next = &page["links"]["meta"]["nextCursor"];
             // The cursor is also part of the link to the next page.
@@ -374,6 +376,10 @@ impl Provider for Tidal<'_> {
 
     fn account(&self) -> &str {
         &self.name
+    }
+
+    fn exposes(&self) -> bool {
+        true
     }
 
     fn capacity(&self) -> usize {

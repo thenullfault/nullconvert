@@ -84,7 +84,7 @@ nullconvert import deezer songs.csv              # turn files into playlists
 | `--albums`, `--artists` | Your saved albums, the artists you follow |
 | `-e`, `--everything` | All of the above |
 | `-n`, `--new` | Make new playlists instead of updating the ones from an earlier run |
-| `-p`, `--public` | Make new playlists public |
+| `-p`, `--public` | Make new playlists public. They are private otherwise, except on Tidal: there, anyone with the link can open them |
 | `-d`, `--dry-run` | Only show what would be found |
 | `-y`, `--yes` | Skip uncertain matches without asking |
 | `--no-animation` | No logo animation |

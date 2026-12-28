@@ -449,13 +449,31 @@ impl Report {
                 m.track.isrc.as_deref().unwrap_or_default(),
                 m.why,
             ];
-            let cells: Vec<_> = cells.iter().map(|c| format!("\"{}\"", c.replace('"', "\"\""))).collect();
-            csv.push_str(&cells.join(","));
+            csv.push_str(&cells.map(csv_cell).join(","));
             csv.push('\n');
         }
         std::fs::create_dir_all(&dir)
             .and_then(|()| std::fs::write(&path, csv))
             .with_context(|| format!("could not save {}", path.display()))?;
         Ok(path)
+    }
+}
+
+/// Names come from other people. A leading quote keeps spreadsheets from running
+/// one that looks like a formula.
+fn csv_cell(text: &str) -> String {
+    let formula = text.trim_start().starts_with(['=', '+', '-', '@', '＝', '＋', '－', '＠']);
+    format!("\"{}{}\"", if formula { "'" } else { "" }, text.replace('"', "\"\""))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::csv_cell;
+
+    #[test]
+    fn csv_cells_are_inert() {
+        assert_eq!(csv_cell("say \"hi\", ok"), "\"say \"\"hi\"\", ok\"");
+        assert_eq!(csv_cell("=HYPERLINK(1)"), "\"'=HYPERLINK(1)\"");
+        assert_eq!(csv_cell(" @cmd"), "\"' @cmd\"");
     }
 }

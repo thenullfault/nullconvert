@@ -490,8 +490,8 @@ impl<'s> Browser<'s> {
             .enumerate()
             .map(|(i, service)| {
                 let mark = if chosen.contains(service) { "● " } else { "  " };
-                let line = Line::from(vec![mark.fg(color(*service)), Span::from(service.to_string()).fg(color(*service))]);
-                if i == *at { line.style(marker(color(*service), true)) } else { line }
+                // The line's style, not the text's own: that would hide the selected one.
+                Line::from(format!("{mark}{service}")).style(if i == *at { marker(color(*service), true) } else { color(*service).into() })
             })
             .collect();
         lines.push(Line::default());

@@ -1,10 +1,12 @@
 //! Signing in through the browser (OAuth with PKCE, so no secret is needed), and
 //! keeping the login fresh.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow, bail};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+use inquire::{Text, validator::Validation};
 use rand::RngCore;
 use reqwest::{Client, Url};
 use serde_json::Value;
@@ -13,6 +15,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::Mutex;
 
+use crate::lang::tr;
 use crate::model::{Service, clean};
 use crate::net::{Gate, Stop, client, send, unix};
 use crate::store::{Store, Token};
@@ -26,6 +29,24 @@ pub fn random() -> String {
     let mut bytes = [0u8; 48];
     rand::rng().fill_bytes(&mut bytes);
     URL_SAFE_NO_PAD.encode(bytes)
+}
+
+static BY_HAND: AtomicBool = AtomicBool::new(false);
+
+/// The browser is on another computer, so the answer can't reach us by itself.
+pub fn by_hand() {
+    BY_HAND.store(true, Ordering::Relaxed);
+}
+
+pub fn is_by_hand() -> bool {
+    BY_HAND.load(Ordering::Relaxed)
+}
+
+/// The code in the address the browser ended up on.
+fn pasted_code(address: &str, state: &str) -> Option<String> {
+    let url = Url::parse(address.trim()).ok()?;
+    let get = |name: &str| url.query_pairs().find(|(k, _)| k == name).map(|(_, v)| v.into_owned());
+    (get("state")? == state).then(|| get("code"))?
 }
 
 /// How a service does its logins.
@@ -42,13 +63,15 @@ impl OAuth {
     /// `show` gets the address to open.
     pub async fn login(&self, client_id: &str, show: impl FnOnce(&str)) -> Result<Token> {
         let listener = match TcpListener::bind(("127.0.0.1", PORT)).await {
-            Ok(l) => l,
+            _ if is_by_hand() => None,
+            Ok(l) => Some(l),
             Err(_) if self.any_port => {
-                TcpListener::bind(("127.0.0.1", 0)).await.context("could not open a local port for the login")?
+                Some(TcpListener::bind(("127.0.0.1", 0)).await.context("could not open a local port for the login")?)
             }
             Err(e) => return Err(e).with_context(|| format!("another program is using port {PORT}, which the login needs")),
         };
-        let redirect = format!("http://127.0.0.1:{}/callback", listener.local_addr()?.port());
+        let port = listener.as_ref().map_or(Ok(PORT), |l| l.local_addr().map(|a| a.port()))?;
+        let redirect = format!("http://127.0.0.1:{port}/callback");
         let (verifier, state) = (random(), random());
         let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(&verifier));
         let url = Url::parse_with_params(
@@ -65,9 +88,22 @@ impl OAuth {
         )?;
         show(url.as_str());
 
-        let code = tokio::time::timeout(LOGIN_TIMEOUT, wait_for_code(self.service, &listener, &state))
-            .await
-            .map_err(|_| anyhow!("gave up waiting for the {} login after 5 minutes", self.service))??;
+        let code = match &listener {
+            Some(listener) => tokio::time::timeout(LOGIN_TIMEOUT, wait_for_code(self.service, listener, &state))
+                .await
+                .map_err(|_| anyhow!("gave up waiting for the {} login after 5 minutes", self.service))??,
+            None => {
+                let expected = state.clone();
+                let fine = move |v: &str| {
+                    Ok(match pasted_code(v, &expected) {
+                        Some(_) => Validation::Valid,
+                        None => Validation::Invalid(tr("That doesn't look right: copy the whole address, starting with http://127.0.0.1").into()),
+                    })
+                };
+                let address = Text::new(tr("The address you ended up on:")).with_validator(fine).prompt()?;
+                pasted_code(&address, &state).context("no code in that address")?
+            }
+        };
         let form = [
             ("grant_type", "authorization_code"),
             ("code", &code),
@@ -210,4 +246,18 @@ pub async fn reply(stream: &mut TcpStream, status: &str, page: &str) {
     );
     let _ = stream.write_all(response.as_bytes()).await;
     let _ = stream.shutdown().await;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pasted_addresses() {
+        let code = |a: &str| pasted_code(a, "s1");
+        assert_eq!(code(" http://127.0.0.1:8898/callback?code=abc&state=s1\n").as_deref(), Some("abc"));
+        assert_eq!(code("http://127.0.0.1:8898/callback?code=abc&state=other"), None);
+        assert_eq!(code("http://127.0.0.1:8898/callback?error=access_denied&state=s1"), None);
+        assert_eq!(code("abc"), None);
+    }
 }

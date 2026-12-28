@@ -1,12 +1,13 @@
 [package]
 name = "nullconvert"
-version = "0.7.0"
+version = "0.8.0"
 edition = "2024"
 rust-version = "1.89"
 description = "Move your music between Spotify, Deezer, YouTube Music, Tidal, Apple Music and ListenBrainz"
 license = "MIT"
 repository = "https://github.com/thenullfault/nullconvert"
 readme = "README.md"
+exclude = ["/site", "/docker", "/.github"]
 keywords = ["spotify", "deezer", "playlist", "music", "cli"]
 categories = ["command-line-utilities", "multimedia::audio"]
 

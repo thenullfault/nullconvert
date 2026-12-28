@@ -144,6 +144,18 @@ impl Run {
             .collect()
     }
 
+    /// Songs it took out of a playlist.
+    pub fn removed_from(&self, service: Service, id: &str) -> Vec<String> {
+        self.steps
+            .iter()
+            .filter_map(|s| match &s.change {
+                Change::Removed { playlist, ids, .. } if s.service == service && playlist == id => Some(ids.clone()),
+                _ => None,
+            })
+            .flatten()
+            .collect()
+    }
+
     /// What this run did, in words.
     pub fn summary(&self) -> String {
         let (mut made, mut added, mut removed, mut liked, mut unliked, mut albums, mut artists) = (0, 0, 0, 0, 0, 0, 0);

@@ -6,6 +6,7 @@ use base64::Engine;
 use reqwest::{Client, Method, StatusCode, Url};
 use serde_json::{Value, json};
 
+use crate::dates;
 use crate::model::{Item, Kind, Playlist, Service, Track, clean, clean_isrc};
 use crate::net::{Gate, Stop, client, send};
 use crate::oauth::{OAuth, Session};
@@ -131,13 +132,16 @@ impl<'a> Spotify<'a> {
         let entries = if playlist.liked {
             self.all(&format!("/me/tracks{market}"), 50, None).await?
         } else {
-            let fields = "next,items(item(id,type,name,duration_ms,is_local,is_playable,linked_from(id),artists(name),album(name),external_ids))";
+            let fields = "next,items(added_at,item(id,type,name,duration_ms,is_local,is_playable,linked_from(id),artists(name),album(name,release_date),external_ids))";
             self.all(&format!("/playlists/{}/items{market}", playlist.id), 100, Some(fields)).await?
         };
         // Liked songs still use the older field name.
         let tracks: Vec<_> = entries
             .iter()
-            .filter_map(|e| track(if e["item"].is_object() { &e["item"] } else { &e["track"] }))
+            .filter_map(|e| {
+                let track = track(if e["item"].is_object() { &e["item"] } else { &e["track"] })?;
+                Some(Track { added: e["added_at"].as_str().and_then(dates::moment), ..track })
+            })
             .collect();
         Ok(Tracks { skipped: entries.len() - tracks.len(), tracks })
     }
@@ -279,6 +283,8 @@ fn track(v: &Value) -> Option<Track> {
         album: string(&v["album"]["name"]),
         duration_ms: v["duration_ms"].as_u64().unwrap_or(0),
         isrc: clean_isrc(v["external_ids"]["isrc"].as_str()),
+        year: v["album"]["release_date"].as_str().and_then(dates::year),
+        added: None,
         gone: v["is_playable"] == false && !local,
     })
 }

@@ -16,6 +16,7 @@ use reqwest::{Client, Url};
 use serde_json::{Value, json};
 use tokio::sync::RwLock;
 
+use crate::dates;
 use crate::model::{Item, Kind, Playlist, Service, Track, clean, clean_isrc};
 use crate::net::{Gate, Stop, send};
 use crate::provider::{Provider, Tracks};
@@ -278,6 +279,8 @@ fn gateway_track(v: &Value) -> Track {
         album: clean(&text(&v["ALB_TITLE"])),
         duration_ms: text(&v["DURATION"]).parse::<u64>().unwrap_or(0) * 1000,
         isrc: clean_isrc(v["ISRC"].as_str()),
+        year: ["ORIGINAL_RELEASE_DATE", "PHYSICAL_RELEASE_DATE", "DIGITAL_RELEASE_DATE"].iter().find_map(|k| dates::year(v[*k].as_str()?)),
+        added: [&v["DATE_ADD"], &v["DATE_FAVORITE"]].into_iter().find_map(|d| text(d).parse().ok().filter(|t| *t > 0)),
         // Deezer plays the fallback instead, when there is one.
         gone: v["RIGHTS"].as_object().is_some_and(|r| r.is_empty()) && !v["FALLBACK"].is_object(),
     }
@@ -297,7 +300,7 @@ fn api_track(v: &Value) -> Option<Track> {
         album: clean(&text(&v["album"]["title"])),
         duration_ms: v["duration"].as_u64().unwrap_or(0) * 1000,
         isrc: clean_isrc(v["isrc"].as_str()),
-        gone: false,
+        ..Track::default()
     })
 }
 

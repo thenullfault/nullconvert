@@ -202,6 +202,22 @@ fn pause_note(_: &ProgressState, w: &mut dyn std::fmt::Write) {
     }
 }
 
+/// Rows with a bar behind each name.
+pub fn chart(title: &str, rows: &[(String, usize)], color: Rgb) {
+    const WIDTH: usize = 28;
+    let Some(most) = rows.iter().map(|r| r.1).max().filter(|m| *m > 0) else { return };
+    let wide = |t: &str| console::measure_text_width(t);
+    let names: Vec<_> = rows.iter().map(|(name, _)| console::truncate_str(name, 26, "…")).collect();
+    let left = names.iter().map(|n| wide(n)).max().unwrap_or(0);
+    println!("\n  {}", bold(title));
+    for (name, (_, n)) in names.iter().zip(rows) {
+        // In half blocks, and never nothing at all.
+        let halves = (n * WIDTH * 2).div_ceil(most);
+        let bar = format!("{}{}", "━".repeat(halves / 2), if halves % 2 == 1 { "╸" } else { "" });
+        println!("   {name}{} {} {}", " ".repeat(left - wide(name)), paint(&bar, color), dim(&n.to_string()));
+    }
+}
+
 /// Clears itself when dropped, also when an error cuts the work short.
 pub struct Live(ProgressBar);
 
@@ -222,6 +238,11 @@ impl Live {
         );
         bar.enable_steady_tick(TICK);
         Live(bar)
+    }
+
+    /// Nothing at all, for when there is a question on screen.
+    pub fn quiet() -> Self {
+        Live(ProgressBar::hidden())
     }
 
     /// The conversion bar: a gradient between both services with a wave running through.

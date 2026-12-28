@@ -193,14 +193,19 @@ pub fn export(dir: &Path, format: Format, from: Service, playlist: &Playlist, tr
         Format::Json => "json",
         Format::M3u => "m3u8",
     };
+    write_new(dir, &playlist.name, extension, &content)
+}
+
+/// Make a new file in `dir`, with a number behind the name if it's taken.
+pub fn write_new(dir: &Path, name: &str, extension: &str, content: &[u8]) -> Result<PathBuf> {
     fs::create_dir_all(dir).with_context(|| format!("could not create {}", dir.display()))?;
-    let name = file_name(&playlist.name);
+    let name = file_name(name);
     for n in 1..1000 {
         let suffix = if n == 1 { String::new() } else { format!(" ({n})") };
         let path = dir.join(format!("{name}{suffix}.{extension}"));
         match fs::OpenOptions::new().write(true).create_new(true).open(&path) {
             Ok(mut file) => {
-                file.write_all(&content).with_context(|| format!("could not write {}", path.display()))?;
+                file.write_all(content).with_context(|| format!("could not write {}", path.display()))?;
                 return Ok(path);
             }
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}

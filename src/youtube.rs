@@ -292,8 +292,8 @@ fn track(row: &Value) -> Option<Track> {
         artists,
         album: linked("MPREb").unwrap_or_default(),
         duration_ms: duration.unwrap_or(0),
-        isrc: None,
         gone: row["musicItemRendererDisplayPolicy"] == "MUSIC_ITEM_RENDERER_DISPLAY_POLICY_GREY_OUT",
+        ..Track::default()
     })
 }
 

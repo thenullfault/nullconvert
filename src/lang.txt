@@ -1521,3 +1521,153 @@ nl: nog {} zonder nummer om te tonen: afleveringen, video's of nummers die offli
 de: {} weitere ohne Titel zum Anzeigen: Folgen, Videos oder entfernte Titel
 fr: {} de plus sans titre à afficher : épisodes, vidéos ou titres retirés
 es: {} más sin canción que mostrar: episodios, vídeos o canciones retiradas
+
+Syncing {}. Ctrl-C stops it
+nl: Synct {}. Ctrl-C stopt het
+de: Synchronisiert {}. Strg-C beendet es
+fr: Synchronisation {}. Ctrl-C pour arrêter
+es: Se sincroniza {}. Ctrl-C lo detiene
+
+No longer updating {}
+nl: {} wordt niet meer bijgewerkt
+de: {} wird nicht mehr aktualisiert
+fr: {} n'est plus mise à jour
+es: {} ya no se actualiza
+
+No longer updating {}. The playlist is still there
+nl: {} wordt niet meer bijgewerkt. De playlist is er nog
+de: {} wird nicht mehr aktualisiert. Die Playlist ist noch da
+fr: {} n'est plus mise à jour. La playlist est toujours là
+es: {} ya no se actualiza. La playlist sigue ahí
+
+Updating {}
+nl: {} bijwerken
+de: {} wird aktualisiert
+fr: Mise à jour de {}
+es: Actualizando {}
+
+add at least one rule, like --added 30d or --artist \"Björk\". See `nullconvert smart add --help`
+nl: geef minstens één regel, zoals --added 30d of --artist \"Björk\". Zie `nullconvert smart add --help`
+de: gib mindestens eine Regel an, wie --added 30d oder --artist \"Björk\". Siehe `nullconvert smart add --help`
+fr: ajoute au moins une règle, comme --added 30d ou --artist \"Björk\". Voir `nullconvert smart add --help`
+es: añade al menos una regla, como --added 30d o --artist \"Björk\". Mira `nullconvert smart add --help`
+
+there already is a smart playlist called \"{}\"
+nl: er is al een slimme playlist met de naam \"{}\"
+de: es gibt schon eine smarte Playlist namens \"{}\"
+fr: il existe déjà une playlist intelligente nommée \"{}\"
+es: ya hay una playlist inteligente llamada \"{}\"
+
+Update it with `nullconvert sync`, or have it done with `nullconvert sync schedule 6h`
+nl: Werk hem bij met `nullconvert sync`, of laat het doen met `nullconvert sync schedule 6h`
+de: Aktualisiere sie mit `nullconvert sync` oder automatisch mit `nullconvert sync schedule 6h`
+fr: Mets-la à jour avec `nullconvert sync`, ou automatiquement avec `nullconvert sync schedule 6h`
+es: Actualízala con `nullconvert sync`, o automáticamente con `nullconvert sync schedule 6h`
+
+No smart playlists yet. Make one with `nullconvert smart add`
+nl: Nog geen slimme playlists. Maak er een met `nullconvert smart add`
+de: Noch keine smarten Playlists. Erstelle eine mit `nullconvert smart add`
+fr: Pas encore de playlist intelligente. Crées-en une avec `nullconvert smart add`
+es: Todavía no hay playlists inteligentes. Crea una con `nullconvert smart add`
+
+no songs fit these rules
+nl: er zijn geen nummers die aan deze regels voldoen
+de: keine Titel passen zu diesen Regeln
+fr: aucun titre ne correspond à ces règles
+es: ninguna canción cumple estas reglas
+
+{} doesn't say when songs were added
+nl: {} geeft niet aan wanneer nummers zijn toegevoegd
+de: {} gibt nicht an, wann Titel hinzugefügt wurden
+fr: {} n'indique pas quand les titres ont été ajoutés
+es: {} no indica cuándo se añadieron las canciones
+
+{} doesn't say when songs were released
+nl: {} geeft niet aan wanneer nummers zijn uitgekomen
+de: {} gibt nicht an, wann Titel erschienen sind
+fr: {} n'indique pas quand les titres sont sortis
+es: {} no indica cuándo salieron las canciones
+
+There are no songs there yet
+nl: Er staan nog geen nummers
+de: Dort sind noch keine Titel
+fr: Il n'y a pas encore de titres
+es: Todavía no hay canciones ahí
+
+Send the file to someone, or put it on a website. It doesn't mention your account
+nl: Stuur het bestand naar iemand, of zet het op een website. Je account staat er niet in
+de: Schick die Datei jemandem oder stell sie auf eine Website. Dein Konto wird nicht erwähnt
+fr: Envoie le fichier à quelqu'un, ou mets-le sur un site. Ton compte n'y est pas mentionné
+es: Envía el archivo a alguien o ponlo en una web. No menciona tu cuenta
+
+{} h {} min
+nl: {} u {} min
+de: {} Std. {} Min.
+fr: {} h {} min
+es: {} h {} min
+
+{} min
+nl: {} min
+de: {} Min.
+fr: {} min
+es: {} min
+
+Most songs by
+nl: Meeste nummers van
+de: Die meisten Titel von
+fr: Le plus de titres de
+es: Más canciones de
+
+Released in
+nl: Uitgekomen in
+de: Erschienen in
+fr: Sortis en
+es: Publicadas en
+
+Added in
+nl: Toegevoegd in
+de: Hinzugefügt in
+fr: Ajoutés en
+es: Añadidas en
+
+Playlists that share songs
+nl: Playlists met dezelfde nummers
+de: Playlists mit gleichen Titeln
+fr: Playlists avec des titres en commun
+es: Playlists con canciones en común
+
+Longest
+nl: Langste
+de: Längster
+fr: Le plus long
+es: La más larga
+
+Shortest
+nl: Kortste
+de: Kürzester
+fr: Le plus court
+es: La más corta
+
+{} only there
+nl: {} alleen daar
+de: {} nur dort
+fr: {} seulement là
+es: {} solo ahí
+
+{} on all of them
+nl: {} op allemaal
+de: {} auf allen
+fr: {} sur tous
+es: {} en todos
+
+The address you ended up on:
+nl: Het adres waar je uitkwam:
+de: Die Adresse, auf der du gelandet bist:
+fr: L'adresse où tu es arrivé :
+es: La dirección a la que has llegado:
+
+Open this on any computer and approve it. You then end up on a page that doesn't load, which is fine:
+nl: Open dit op een computer naar keuze en keur het goed. Daarna kom je op een pagina die niet laadt, en dat hoort zo:
+de: Öffne das auf einem beliebigen Computer und stimme zu. Danach landest du auf einer Seite, die nicht lädt, und das ist in Ordnung:
+fr: Ouvre ceci sur n'importe quel ordinateur et accepte. Tu arrives ensuite sur une page qui ne charge pas, c'est normal :
+es: Abre esto en cualquier ordenador y apruébalo. Después llegas a una página que no carga, y es normal:

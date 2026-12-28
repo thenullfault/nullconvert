@@ -1,57 +1,33 @@
-#[macro_use]
-mod lang;
-mod apple;
-mod browse;
-mod convert;
-mod deezer;
-mod files;
-mod fix;
-mod history;
-mod job;
-mod listenbrainz;
-mod matcher;
-mod model;
-mod net;
-mod notify;
-mod oauth;
-mod podcasts;
-mod provider;
-mod schedule;
-mod setup;
-mod spotify;
-mod store;
-mod sync;
-mod tidal;
-mod tools;
-mod ui;
-mod update;
-mod vault;
-mod youtube;
-
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::path::PathBuf;
 use std::process::ExitCode;
+use std::sync::{Arc, atomic::Ordering};
 use std::time::Instant;
 
 use anyhow::{Result, bail};
 use clap::{Args, CommandFactory, Parser, Subcommand};
 use inquire::{Confirm, CustomType, InquireError, MultiSelect, Select, Text, validator::MinLengthValidator};
 
-use browse::{Action, Browser, What};
-use convert::Target;
-use files::{Backup, Files, Format};
-use fix::Fix;
-use history::count;
-use lang::tr;
-use job::{Job, Report, library_name};
-use model::{Kind, Playlist, Service};
-use net::Stop;
-use provider::Provider;
-use store::Store;
-use sync::{Pair, Sync, Went, pair_up};
-use tools::{By, Split, Tools};
-use ui::{Live, bold, brand, dim};
+use nullconvert::{notify, oauth, podcasts, schedule, setup, share, stats, t, update};
+use nullconvert::{files, history, net, ui};
+use nullconvert::browse::{Action, Browser, What};
+use nullconvert::convert::{Target, find_all};
+use nullconvert::files::{Backup, Files, Format};
+use nullconvert::fix::Fix;
+use nullconvert::history::count;
+use nullconvert::lang::{self, tr};
+use nullconvert::job::{Job, Report, library_name, playlist_link};
+use nullconvert::share::Row;
+use nullconvert::stats::List;
+use nullconvert::model::{Kind, Playlist, Service};
+use nullconvert::net::Stop;
+use nullconvert::provider::Provider;
+use nullconvert::smart::{Rules, Smart};
+use nullconvert::store::Store;
+use nullconvert::sync::{Pair, Sync, Went, pair_up};
+use nullconvert::tools::{By, Split, Tools};
+use nullconvert::ui::{Live, Tally, bold, brand, dim};
 
 /// Move your music between Spotify, Deezer, YouTube Music, Tidal, Apple Music and ListenBrainz.
 ///
@@ -266,6 +242,37 @@ enum Command {
         #[command(subcommand)]
         action: Option<SyncAction>,
     },
+    /// Keep playlists that fill themselves by rules
+    Smart {
+        #[command(subcommand)]
+        action: Option<SmartAction>,
+    },
+    /// See what's in your library: artists, decades, overlap
+    Stats {
+        /// Where to look. Name more than one to compare them: spotify,deezer
+        #[arg(value_parser = Targets::parse, value_name = "SERVICE")]
+        on: Targets,
+        /// Playlist links or names (everything you have, if you leave this out)
+        playlists: Vec<String>,
+        /// Your liked songs
+        #[arg(short, long)]
+        liked: bool,
+    },
+    /// Make a web page of a playlist, with links for every service
+    Share {
+        from: Service,
+        /// Playlist links or names (leave out to pick from a list)
+        playlists: Vec<String>,
+        /// Your liked songs
+        #[arg(short, long)]
+        liked: bool,
+        /// Look for exact links on these (all the others you're signed in to, if you leave this out)
+        #[arg(long, value_parser = Targets::parse, value_name = "SERVICES")]
+        on: Option<Targets>,
+        /// Folder to put the page in
+        #[arg(short, long, default_value = ".")]
+        output: PathBuf,
+    },
     /// Take back what the last run changed
     Undo {
         /// Don't ask first
@@ -275,7 +282,12 @@ enum Command {
     /// Show what earlier runs changed
     History,
     /// Sign in to a service (again)
-    Login { service: Service },
+    Login {
+        service: Service,
+        /// Your browser is on another computer: paste the address you end up on
+        #[arg(long, env = "NULLCONVERT_PASTE_LOGIN", value_parser = clap::builder::FalseyValueParser::new())]
+        paste: bool,
+    },
     /// Forget a saved login
     Logout { service: Service },
     /// Get the newest version of nullconvert
@@ -347,6 +359,12 @@ enum SyncAction {
         /// The number shown by `sync list`
         number: usize,
     },
+    /// Keep running and update regularly, for servers and containers
+    Watch {
+        /// How often
+        #[arg(value_enum, default_value = "6h")]
+        every: Every,
+    },
     /// Do it automatically
     Schedule {
         /// How often
@@ -358,7 +376,47 @@ enum SyncAction {
     },
 }
 
-#[derive(Clone, Copy, clap::ValueEnum)]
+#[derive(Subcommand)]
+enum SmartAction {
+    /// Make one. It takes songs from your liked songs, unless you say otherwise
+    Add {
+        service: Service,
+        /// Name of the new playlist
+        name: String,
+        /// Take songs from this playlist: a link or name (more than one is fine)
+        #[arg(short, long, value_name = "PLAYLIST")]
+        from: Vec<String>,
+        /// Take songs from all your own playlists
+        #[arg(short, long)]
+        all: bool,
+        /// Take songs from your liked songs
+        #[arg(short, long)]
+        liked: bool,
+        #[command(flatten)]
+        rules: Box<Rules>,
+        /// Make it public (it's private otherwise)
+        #[arg(short, long)]
+        public: bool,
+        /// Only show how many songs fit
+        #[arg(short, long)]
+        dry_run: bool,
+    },
+    /// Update them now (the same as just `smart`). `sync` does this too
+    Run {
+        /// Only show what would change
+        #[arg(short, long)]
+        dry_run: bool,
+    },
+    /// Show them
+    List,
+    /// Stop updating one; the playlist stays
+    Remove {
+        /// The number shown by `smart list`
+        number: usize,
+    },
+}
+
+#[derive(Clone, Copy, PartialEq, clap::ValueEnum)]
 enum Every {
     #[value(name = "30m")]
     HalfHour,
@@ -382,6 +440,9 @@ async fn main() -> ExitCode {
     lang::init();
     ui::init(cli.no_animation);
     update::tidy();
+    if let Some(Command::Sync { action: Some(SyncAction::Watch { every }) }) = cli.command {
+        return watch(every).await;
+    }
     let store = match Store::open() {
         Ok(store) => store,
         Err(e) => {
@@ -412,6 +473,48 @@ async fn main() -> ExitCode {
     }
 }
 
+/// Sync over and over. In between, other commands can use the data folder.
+async fn watch(every: Every) -> ExitCode {
+    let Some((minutes, text)) = every.minutes() else {
+        ui::fail(tr("say how often: 30m, 1h, 6h or daily"));
+        return ExitCode::FAILURE;
+    };
+    ui::unattended();
+    ui::note(&t!("Syncing {}. Ctrl-C stops it", text));
+    let stop = tokio::signal::ctrl_c();
+    tokio::pin!(stop);
+    loop {
+        let once = async {
+            let store = Store::open()?;
+            let action = Some(SyncAction::Run { dry_run: false, force: false, notify: false, unattended: true });
+            let result = run(Cli { command: Some(Command::Sync { action }), ..Cli::parse_from(["nullconvert"]) }, &store).await;
+            store.flush()?;
+            result
+        };
+        // One bad round, like an outage, shouldn't end it.
+        tokio::select! {
+            result = once => if let Err(e) = result { ui::fail(&format!("{e:#}")) },
+            _ = &mut stop => return ExitCode::SUCCESS,
+        }
+        tokio::select! {
+            () = tokio::time::sleep(std::time::Duration::from_secs(u64::from(minutes) * 60)) => {}
+            _ = &mut stop => return ExitCode::SUCCESS,
+        }
+    }
+}
+
+impl Every {
+    fn minutes(self) -> Option<(u32, &'static str)> {
+        Some(match self {
+            Every::HalfHour => (30, tr("every half hour")),
+            Every::Hour => (60, tr("every hour")),
+            Every::SixHours => (360, tr("every 6 hours")),
+            Every::Day => (1440, tr("every day")),
+            Every::Off => return None,
+        })
+    }
+}
+
 /// `Ok(false)` when something went wrong that was already reported.
 async fn run(cli: Cli, store: &Store) -> Result<bool> {
     if let Some(Command::Sync { action: Some(SyncAction::Run { unattended: true, .. }) }) = &cli.command {
@@ -419,14 +522,21 @@ async fn run(cli: Cli, store: &Store) -> Result<bool> {
     }
     let reading = matches!(
         cli.command,
-        Some(Command::History | Command::Sync { action: Some(SyncAction::List | SyncAction::Schedule { .. }) })
+        Some(
+            Command::History
+                | Command::Sync { action: Some(SyncAction::List | SyncAction::Schedule { .. }) }
+                | Command::Smart { action: Some(SmartAction::List) }
+        )
     );
     let lock = store.lock()?;
     if lock.is_none() && !reading {
         bail!("{}", t!("nullconvert is already running. Try again when it's done"));
     }
     match cli.command {
-        Some(Command::Login { service }) => {
+        Some(Command::Login { service, paste }) => {
+            if paste {
+                oauth::by_hand();
+            }
             if !ui::interactive() {
                 bail!("{}", t!("signing in needs a terminal"));
             }
@@ -509,6 +619,12 @@ async fn run(cli: Cli, store: &Store) -> Result<bool> {
         Some(Command::Dedupe { which, yes }) => return tidy(which, Tool::Dedupe, yes, false, store).await,
         Some(Command::Check { which, fix, yes }) => return tidy(which, Tool::Check(fix), yes, false, store).await,
         Some(Command::Sync { action }) => return sync(action, store).await,
+        Some(Command::Smart { action }) => return smart(action, store).await,
+        Some(Command::Stats { on, playlists, liked }) => return stats(&on.0, playlists, liked, store).await,
+        Some(Command::Share { from, playlists, liked, on, output }) => {
+            let selection = Selection { playlists, liked, ..Selection::default() };
+            return share(from, &selection, on.map(|t| t.0), &output, store).await;
+        }
         Some(Command::Undo { yes }) => return undo(yes, store).await,
         Some(Command::History) => {
             let runs = history::runs(&store.dir().join("history"));
@@ -809,6 +925,23 @@ async fn undo(yes: bool, store: &Store) -> Result<bool> {
             }
         }
     })?;
+    store.edit_smart(|all| {
+        all.retain(|s| {
+            let gone = made.contains(&(s.service, s.id.as_str()));
+            if gone {
+                remarks.push(t!("No longer updating {}", s.name));
+            }
+            !gone
+        });
+        for smart in all {
+            // Songs that were put back are still ours, not added by hand.
+            for id in run.removed_from(smart.service, &smart.id) {
+                if !smart.known.contains(&id) {
+                    smart.known.push(id);
+                }
+            }
+        }
+    })?;
     for remark in remarks {
         ui::warn(&remark);
     }
@@ -860,24 +993,30 @@ async fn sync(action: Option<SyncAction>, store: &Store) -> Result<bool> {
                 })?;
                 fresh.push(index);
             }
-            let signed_in = HashMap::from([(from, Ok(source)), (to, Ok(target))]);
-            let ok = run_syncs(&fresh, signed_in, false, false, store).await? && !fresh.is_empty();
+            let mut signed_in = HashMap::from([(from, Ok(source)), (to, Ok(target))]);
+            let ok = run_syncs(&fresh, &mut signed_in, false, false, store).await? && !fresh.is_empty();
             if ok {
                 ui::note(tr("Update them with `nullconvert sync`, or have it done with `nullconvert sync schedule 6h`"));
             }
             Ok(ok)
         }
+        SyncAction::Watch { .. } => unreachable!("handled at the start"),
         SyncAction::Run { dry_run, force, notify, .. } => {
             let all: Vec<usize> = (0..store.syncs().len()).collect();
-            if all.is_empty() {
+            if all.is_empty() && store.smart().is_empty() {
                 ui::note(tr("Nothing to sync yet. Start with `nullconvert sync add spotify deezer`"));
                 return Ok(true);
             }
-            let before = store.syncs();
-            let result = run_syncs(&all, HashMap::new(), dry_run, force, store).await;
+            let before = notes(store);
+            let result = async {
+                let mut signed_in = HashMap::new();
+                let synced = run_syncs(&all, &mut signed_in, dry_run, force, store).await?;
+                Ok(run_smart(&mut signed_in, dry_run, store).await? && synced)
+            }
+            .await;
             if notify && !dry_run {
                 match &result {
-                    Ok(_) => tell(&before, &store.syncs()),
+                    Ok(_) => tell(&before, &notes(store)),
                     Err(e) => _ = notify::show(tr("Your playlists could not be synced"), &format!("{e:#}")),
                 }
             }
@@ -903,16 +1042,10 @@ async fn sync(action: Option<SyncAction>, store: &Store) -> Result<bool> {
             Ok(true)
         }
         SyncAction::Schedule { every, notify } => {
-            let (minutes, text) = match every {
-                Every::HalfHour => (30, tr("every half hour")),
-                Every::Hour => (60, tr("every hour")),
-                Every::SixHours => (360, tr("every 6 hours")),
-                Every::Day => (1440, tr("every day")),
-                Every::Off => {
-                    schedule::clear()?;
-                    ui::done(tr("No longer syncing automatically"));
-                    return Ok(true);
-                }
+            let Some((minutes, text)) = every.minutes() else {
+                schedule::clear()?;
+                ui::done(tr("No longer syncing automatically"));
+                return Ok(true);
             };
             schedule::set(minutes, notify)?;
             ui::done(&t!("Syncing {} while this computer is on", bold(text)));
@@ -922,19 +1055,25 @@ async fn sync(action: Option<SyncAction>, store: &Store) -> Result<bool> {
     }
 }
 
+/// Name, how it went, and whether that's worth knowing.
+type Note = (String, String, Went);
+
+fn notes(store: &Store) -> Vec<Note> {
+    let syncs = store.syncs().into_iter().map(|p| (p.name, p.note, p.outcome));
+    syncs.chain(store.smart().into_iter().map(|s| (s.name, s.note, s.outcome))).collect()
+}
+
 /// Notify about what's worth knowing: changes, and problems that weren't there last time.
-fn tell(before: &[Pair], after: &[Pair]) {
+fn tell(before: &[Note], after: &[Note]) {
     let lines: Vec<String> = after
         .iter()
         .zip(before)
-        .filter(|(now, then)| {
-            match now.outcome {
-                Went::Same => false,
-                Went::Changed => true,
-                Went::Failed => now.note != then.note,
-            }
+        .filter(|((_, now, outcome), (_, then, _))| match outcome {
+            Went::Same => false,
+            Went::Changed => true,
+            Went::Failed => now != then,
         })
-        .map(|(now, _)| format!("{}: {}", now.name, now.note))
+        .map(|((name, note, _), _)| format!("{name}: {note}"))
         .collect();
     if lines.is_empty() {
         return;
@@ -943,7 +1082,7 @@ fn tell(before: &[Pair], after: &[Pair]) {
     if lines.len() > 3 {
         text.push_str(&t!("\nand {} more", lines.len() - 3));
     }
-    let failed = after.iter().any(|p| p.outcome == Went::Failed);
+    let failed = after.iter().any(|(.., outcome)| *outcome == Went::Failed);
     notify::show(if failed { tr("Not all playlists could be synced") } else { tr("Your playlists were synced") }, &text);
 }
 
@@ -969,9 +1108,11 @@ fn title(pair: &Pair) -> String {
     format!("{}  {} {} {}", bold(&pair.name), brand(pair.from.service), dim(arrow), brand(pair.to.service))
 }
 
+type SignedIn<'s> = HashMap<Service, Result<Box<dyn Provider + 's>>>;
+
 async fn run_syncs<'s>(
     which: &[usize],
-    mut signed_in: HashMap<Service, Result<Box<dyn Provider + 's>>>,
+    signed_in: &mut SignedIn<'s>,
     dry_run: bool,
     force: bool,
     store: &'s Store,
@@ -1019,6 +1160,206 @@ async fn run_syncs<'s>(
         ui::note(tr("Dry run: nothing was changed"));
     }
     Ok(ok)
+}
+
+async fn smart(action: Option<SmartAction>, store: &Store) -> Result<bool> {
+    match action.unwrap_or(SmartAction::Run { dry_run: false }) {
+        SmartAction::Add { service, name, from, all, liked, rules, public, dry_run } => {
+            if *rules == Rules::default() {
+                bail!("{}", t!("add at least one rule, like --added 30d or --artist \"Björk\". See `nullconvert smart add --help`"));
+            }
+            if store.smart().iter().any(|s| s.service == service && s.name == name) {
+                bail!("{}", t!("there already is a smart playlist called \"{}\"", name));
+            }
+            let on = connect(service, store).await?;
+            let mine = on.playlists().await?;
+            let mut sources = Vec::new();
+            for wanted in &from {
+                let found = match on.playlist_at(wanted).await? {
+                    Some(playlist) => playlist,
+                    None => by_name(wanted, &mine)?,
+                };
+                sources.push((found.id, found.name));
+            }
+            if !public && !dry_run {
+                warn_exposed(on.as_ref());
+            }
+            let mut smart = Smart {
+                service,
+                id: String::new(),
+                name,
+                liked: liked || (sources.is_empty() && !all),
+                sources,
+                all,
+                public,
+                rules: *rules,
+                known: Vec::new(),
+                last: 0,
+                note: String::new(),
+                outcome: Went::Same,
+            };
+            let live = Live::spinner(&t!("Making {}", bold(&smart.name)));
+            let result = smart.run(on.as_ref(), &smart_ids(store), store, dry_run).await;
+            drop(live);
+            if !smart.id.is_empty() {
+                smart.finish(&result, store)?;
+            }
+            ui::done(&format!("{}  {}", bold(&smart.name), result?));
+            if dry_run {
+                ui::note(tr("Dry run: nothing was changed"));
+            } else {
+                println!("    {}", dim(&playlist_link(service, &smart.id)));
+                ui::note(tr("Update it with `nullconvert sync`, or have it done with `nullconvert sync schedule 6h`"));
+            }
+            Ok(true)
+        }
+        SmartAction::Run { dry_run } => {
+            if store.smart().is_empty() {
+                ui::note(tr("No smart playlists yet. Make one with `nullconvert smart add`"));
+                return Ok(true);
+            }
+            let ok = run_smart(&mut HashMap::new(), dry_run, store).await?;
+            if dry_run {
+                ui::note(tr("Dry run: nothing was changed"));
+            }
+            Ok(ok)
+        }
+        SmartAction::List => {
+            for (i, smart) in store.smart().iter().enumerate() {
+                let when = if smart.last == 0 { tr("Never ran").into() } else { ago(smart.last) };
+                let (name, on) = (bold(&smart.name), brand(smart.service));
+                println!("  {} {name}  {on}  {}", dim(&format!("{}.", i + 1)), dim(&format!("{when}: {}", smart.note)));
+            }
+            if store.smart().is_empty() {
+                ui::note(tr("Nothing yet"));
+            }
+            Ok(true)
+        }
+        SmartAction::Remove { number } => {
+            let removed = store.edit_smart(|all| {
+                let index = number.checked_sub(1).filter(|i| *i < all.len())?;
+                Some(all.remove(index))
+            })?;
+            let Some(smart) = removed else { bail!("{}", t!("there is no number {}. See `nullconvert smart list`", number)) };
+            ui::done(&t!("No longer updating {}. The playlist is still there", bold(&smart.name)));
+            Ok(true)
+        }
+    }
+}
+
+fn smart_ids(store: &Store) -> HashSet<String> {
+    store.smart().into_iter().map(|s| s.id).collect()
+}
+
+/// Update the smart playlists.
+async fn run_smart<'s>(signed_in: &mut SignedIn<'s>, dry_run: bool, store: &'s Store) -> Result<bool> {
+    let mut ok = true;
+    let others = smart_ids(store);
+    for mut smart in store.smart() {
+        if let std::collections::hash_map::Entry::Vacant(slot) = signed_in.entry(smart.service) {
+            slot.insert(connect(smart.service, store).await);
+        }
+        let live = Live::spinner(&t!("Updating {}", bold(&smart.name)));
+        let result = match &signed_in[&smart.service] {
+            Ok(on) => smart.run(on.as_ref(), &others, store, dry_run).await,
+            Err(e) => Err(anyhow::anyhow!("{e:#}")),
+        };
+        drop(live);
+        match &result {
+            Ok(note) => ui::done(&format!("{}  {}  {note}", bold(&smart.name), brand(smart.service))),
+            Err(e) => {
+                ok = false;
+                ui::fail(&format!("{}: {e:#}", bold(&smart.name)));
+            }
+        }
+        if !dry_run {
+            smart.finish(&result, store)?;
+        }
+    }
+    Ok(ok)
+}
+
+async fn stats(on: &[Service], playlists: Vec<String>, liked: bool, store: &Store) -> Result<bool> {
+    let mut lists = Vec::new();
+    for &service in on {
+        let provider = connect(service, store).await?;
+        let mine = provider.playlists().await?;
+        let nothing = playlists.is_empty() && !liked;
+        let selection = Selection { playlists: playlists.clone(), all: nothing, liked: liked || nothing, ..Selection::default() };
+        for thing in choose(&selection, provider.as_ref(), mine, &[]).await? {
+            let Thing::Playlist(playlist) = thing else { continue };
+            let live = Live::spinner(&t!("Reading {}", bold(&playlist.name)));
+            let read = provider.tracks(&playlist).await;
+            drop(live);
+            match read {
+                Ok(read) => lists.push(List { service, name: playlist.name, tracks: read.tracks }),
+                Err(e) if e.is::<Stop>() => return Err(e),
+                Err(e) => ui::warn(&format!("{}: {e:#}", playlist.name)),
+            }
+        }
+    }
+    if lists.iter().all(|l| l.tracks.is_empty()) {
+        ui::note(tr("There are no songs there yet"));
+    } else if let [service] = on {
+        stats::of(&lists).print(*service);
+    } else {
+        stats::print_comparison(&lists);
+    }
+    Ok(true)
+}
+
+async fn share(from: Service, selection: &Selection, on: Option<Vec<Service>>, output: &std::path::Path, store: &Store) -> Result<bool> {
+    let source = connect(from, store).await?;
+    let mine = source.playlists().await?;
+    let chosen = choose(selection, source.as_ref(), mine, &[]).await?;
+    let mut others = Vec::new();
+    match on {
+        Some(on) => {
+            for service in on.into_iter().filter(|s| *s != from) {
+                others.push(connect(service, store).await?);
+            }
+        }
+        None => {
+            for service in Service::ALL.into_iter().filter(|s| *s != from) {
+                let live = Live::spinner(&t!("Connecting to {}", brand(service)));
+                let found = setup::try_saved(service, store).await;
+                drop(live);
+                match found {
+                    Ok(found) => others.extend(found),
+                    // The page works without it: there will be search links instead.
+                    Err(e) => ui::warn(&format!("{service}: {e:#}")),
+                }
+            }
+        }
+    }
+    println!();
+    for thing in chosen {
+        let Thing::Playlist(playlist) = thing else { continue };
+        let live = Live::spinner(&t!("Reading {}", bold(&playlist.name)));
+        let tracks = source.tracks(&playlist).await?.tracks;
+        drop(live);
+        let mut rows: Vec<Row> = tracks.iter().map(|t| Row { track: t.clone(), links: vec![(from, t.id.clone())] }).collect();
+        for to in &others {
+            let tally = Arc::new(Tally::default());
+            let live = Live::bar(&bold(&playlist.name), tracks.len(), from, to.service(), tally.clone());
+            let found = find_all(&tracks, source.as_ref(), to.as_ref(), store, |track, outcome| {
+                let counter = if outcome.id().is_some() { &tally.found } else { &tally.open };
+                counter.fetch_add(1, Ordering::Relaxed);
+                live.step(1, &track.label());
+            })
+            .await?;
+            drop(live);
+            for (row, outcome) in rows.iter_mut().zip(found) {
+                row.links.extend(outcome.id().map(|id| (to.service(), id.to_string())));
+            }
+        }
+        store.flush()?;
+        let path = files::write_new(output, &playlist.name, "html", share::page(&playlist, &rows).as_bytes())?;
+        ui::done(&format!("{}  {}", bold(&playlist.name), count(rows.len(), "song")));
+        println!("    {}", dim(&path.display().to_string()));
+    }
+    ui::note(tr("Send the file to someone, or put it on a website. It doesn't mention your account"));
+    Ok(true)
 }
 
 /// For in the middle of a sentence.

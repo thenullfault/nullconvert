@@ -2,6 +2,10 @@
 
 Move your music between Spotify, Deezer, YouTube Music, Tidal, Apple Music and ListenBrainz, in any direction, from your terminal.
 
+![Three playlists being converted from Spotify to Deezer in a terminal](site/demo.gif)
+
+**[Website](https://thenullfault.github.io/nullconvert/)** with pictures of every sign-in.
+
 ```
 nullconvert spotify deezer
 ```
@@ -166,6 +170,55 @@ Songs you remove on one side are removed on the other side too. In one direction
 If most of a playlist suddenly disappears, nullconvert stops and asks you to confirm with `nullconvert sync run --force`. `nullconvert undo` works for syncs too.
 
 The schedule uses what your system already has (Task Scheduler, launchd, systemd or cron), so nothing keeps running in the background.
+
+## Smart playlists
+
+Playlists that fill themselves by rules and stay up to date:
+
+```sh
+nullconvert smart add spotify "Fresh finds" --added 30d --not-title live      # liked in the last month
+nullconvert smart add spotify "Nineties" --all --released 90s                 # from all your own playlists
+nullconvert smart add deezer "Daily fifty" --liked --limit 50 --pick random   # fifty other songs every time
+nullconvert smart                                                             # update them now
+nullconvert smart list                                                        # and `smart remove 1`
+```
+
+Rules: `--artist`, `--not-artist`, `--title`, `--not-title`, `--released`, `--added`, `--shorter`, `--longer`, `--limit`. Songs have to fit all of them.
+`nullconvert sync` and the schedule update smart playlists too. Songs you add to one yourself stay in it. YouTube Music and ListenBrainz
+don't say when songs were added or released, and Apple Music doesn't let apps remove songs, so it can't keep smart playlists.
+
+## Stats
+
+```sh
+nullconvert stats spotify                    # top artists, decades, playlists that share songs
+nullconvert stats spotify "Road trip" "Gym"  # only these
+nullconvert stats spotify,deezer             # what's on both, and what's only on one
+```
+
+## Share a playlist
+
+```sh
+nullconvert share spotify "Road trip"
+```
+
+makes a web page in which every song has a link for Spotify, Deezer, YouTube Music, Tidal and Apple Music, so it doesn't matter what your
+friends use. Exact links come from the services you're signed in to; the others get a search link. It's a single file without any tracking:
+send it, or put it on a website.
+
+## On a server
+
+A container can keep your playlists in sync while your computer is off:
+
+```sh
+docker run -it --rm -v nullconvert:/data ghcr.io/thenullfault/nullconvert login spotify
+docker run -it --rm -v nullconvert:/data ghcr.io/thenullfault/nullconvert login deezer
+docker run -it --rm -v nullconvert:/data ghcr.io/thenullfault/nullconvert sync add spotify deezer "Road trip"
+docker run -d --name nullconvert --restart unless-stopped -v nullconvert:/data ghcr.io/thenullfault/nullconvert
+```
+
+The last one updates every 6 hours; add `sync watch 1h` behind it for another pace (30m, 1h, 6h, daily). To sign in, you open a link on any
+computer and paste back the address you end up on. Outside a container, `nullconvert login spotify --paste` does the same over SSH.
+**Logins are stored unencrypted in that volume**, so only do this on a server you trust.
 
 ## How tracks are matched
 

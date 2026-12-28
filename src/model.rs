@@ -97,6 +97,10 @@ pub struct Track {
     /// 0 when unknown.
     pub duration_ms: u64,
     pub isrc: Option<String>,
+    /// When it was added to the list it was read from, in unix seconds.
+    pub added: Option<u64>,
+    /// When it came out.
+    pub year: Option<u16>,
     /// Listed, but the service says it can't be played any more.
     pub gone: bool,
 }

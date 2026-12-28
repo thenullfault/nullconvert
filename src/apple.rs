@@ -11,6 +11,7 @@ use ring::signature::{ECDSA_P256_SHA256_FIXED_SIGNING, EcdsaKeyPair};
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
 
+use crate::dates;
 use crate::model::{Item, Kind, Playlist, Service, Track, clean, clean_isrc};
 use crate::net::{Gate, Stop, client, json as read_json, send, unix};
 use crate::oauth::{self, page, read_request, reply};
@@ -243,6 +244,8 @@ fn track(v: &Value) -> Track {
         album: string(&own["albumName"]),
         duration_ms: own["durationInMillis"].as_u64().unwrap_or(0),
         isrc: clean_isrc(source["attributes"]["isrc"].as_str()),
+        year: own["releaseDate"].as_str().and_then(dates::year),
+        added: None,
         gone: own["playParams"].is_null(),
     }
 }

@@ -139,6 +139,12 @@ fn steps(title: &str, steps: &[String]) {
 }
 
 fn open_browser(url: &str) -> Live {
+    if crate::oauth::is_by_hand() {
+        ui::note(tr("Open this on any computer and approve it. You then end up on a page that doesn't load, which is fine:"));
+        println!("    {url}");
+        println!();
+        return Live::quiet();
+    }
     let opened = open::that_detached(url).is_ok();
     ui::note(if opened { tr("Your browser is opening. If it doesn't, go to:") } else { tr("Open this in your browser:") });
     println!("    {url}");

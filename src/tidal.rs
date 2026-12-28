@@ -7,6 +7,7 @@ use async_trait::async_trait;
 use reqwest::{Client, Method, StatusCode};
 use serde_json::{Value, json};
 
+use crate::dates;
 use crate::model::{Item, Kind, Playlist, Service, Track, clean, clean_isrc};
 use crate::net::{Gate, Stop, client, json as read_json, send};
 use crate::oauth::{OAuth, Session};
@@ -169,6 +170,9 @@ impl<'a> Tidal<'a> {
             found.main.extend(take(&mut page["data"]));
             for thing in take(&mut page["included"]) {
                 let name = string(thing["attributes"]["name"].as_str().map_or(&thing["attributes"]["title"], |_| &thing["attributes"]["name"]));
+                if let Some(year) = thing["attributes"]["releaseDate"].as_str().and_then(dates::year) {
+                    found.years.insert(string(&thing["id"]), year);
+                }
                 found.names.insert((string(&thing["type"]), string(&thing["id"])), name);
             }
         }
@@ -266,6 +270,8 @@ impl<'a> Tidal<'a> {
 struct Catalogue {
     main: Vec<Value>,
     names: HashMap<(String, String), String>,
+    /// Release years of albums.
+    years: HashMap<String, u16>,
 }
 
 impl Catalogue {
@@ -285,6 +291,8 @@ impl Catalogue {
             album: self.related(v, "albums").into_iter().next().unwrap_or_default(),
             duration_ms: duration(about["duration"].as_str().unwrap_or_default()),
             isrc: clean_isrc(about["isrc"].as_str()),
+            year: self.years.get(&string(&v["relationships"]["albums"]["data"][0]["id"])).copied(),
+            added: None,
             gone: about["availability"].as_array().is_some_and(|a| !a.iter().any(|u| u == "STREAM")),
         }
     }
@@ -421,7 +429,12 @@ impl Provider for Tidal<'_> {
         let query: &Query = if playlist.liked { &[("sort", "-addedAt")] } else { &[] };
         let (list, _) = self.all(&path, query).await?;
         let wanted = ids(&list.iter().filter(|v| v["type"] == "tracks").cloned().collect::<Vec<_>>());
-        let tracks = self.tracks_of(&wanted).await?;
+        let added: HashMap<String, u64> =
+            list.iter().filter_map(|v| Some((string(&v["id"]), dates::moment(v["meta"]["addedAt"].as_str()?)?))).collect();
+        let mut tracks = self.tracks_of(&wanted).await?;
+        for track in &mut tracks {
+            track.added = added.get(&track.id).copied();
+        }
         Ok(Tracks { skipped: list.len() - tracks.len(), tracks })
     }
 

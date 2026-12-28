@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use crate::history::{History, private_dir};
 use crate::model::Service;
 use crate::net::unix;
+use crate::smart::Smart;
 use crate::sync::Pair;
 use crate::vault::{Safe, Vault};
 
@@ -75,6 +76,7 @@ pub struct Store {
     matches: Mutex<HashMap<String, Match>>,
     links: Mutex<HashMap<String, Vec<String>>>,
     syncs: Mutex<Vec<Pair>>,
+    smart: Mutex<Vec<Smart>>,
     pub history: History,
 }
 
@@ -101,13 +103,9 @@ impl Store {
 
     fn with_key(dir: PathBuf, key: Option<String>) -> Result<Self> {
         private_dir(&dir).with_context(|| format!("could not create {}", dir.display()))?;
-        let syncs = dir.join("syncs.json");
         Ok(Store {
-            // Unlike the rest this can't be rebuilt, so a damaged file is reported.
-            syncs: Mutex::new(match fs::read(&syncs) {
-                Ok(bytes) => serde_json::from_slice(&bytes).with_context(|| format!("{} is damaged", syncs.display()))?,
-                Err(_) => Vec::new(),
-            }),
+            syncs: Mutex::new(load_list(&dir.join("syncs.json"))?),
+            smart: Mutex::new(load_list(&dir.join("smart.json"))?),
             credentials: Mutex::default(),
             vault: Mutex::new(Vault::new(key)),
             matches: Mutex::new(load(&dir.join("matches.json"))),
@@ -199,6 +197,17 @@ impl Store {
         Ok(result)
     }
 
+    pub fn smart(&self) -> Vec<Smart> {
+        self.smart.lock().unwrap().clone()
+    }
+
+    pub fn edit_smart<T>(&self, edit: impl FnOnce(&mut Vec<Smart>) -> T) -> Result<T> {
+        let mut smart = self.smart.lock().unwrap();
+        let result = edit(&mut smart);
+        save(&self.dir.join("smart.json"), &*smart)?;
+        Ok(result)
+    }
+
     /// Keep other runs out until the returned file is dropped. `None` if one is busy.
     pub fn lock(&self) -> Result<Option<fs::File>> {
         let file = fs::File::create(self.dir.join("lock"))?;
@@ -218,6 +227,14 @@ impl Store {
         let mut links = self.links.lock().unwrap();
         links.insert(key(from, id, to), targets.to_vec());
         save(&self.dir.join("links.json"), &*links)
+    }
+}
+
+/// Unlike the rest these can't be rebuilt, so a damaged file is reported.
+fn load_list<T: serde::de::DeserializeOwned>(path: &Path) -> Result<Vec<T>> {
+    match fs::read(path) {
+        Ok(bytes) => serde_json::from_slice(&bytes).with_context(|| format!("{} is damaged", path.display())),
+        Err(_) => Ok(Vec::new()),
     }
 }
 

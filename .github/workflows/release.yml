@@ -11,9 +11,9 @@ jobs:
       matrix:
         include:
           - { os: windows-latest, target: x86_64-pc-windows-msvc }
-          # The Intel machines build both; the Apple Silicon ones have long queues.
-          - { os: macos-15-intel, target: aarch64-apple-darwin }
-          - { os: macos-15-intel, target: x86_64-apple-darwin }
+          # MAC_RUNNER can point at an own Mac when GitHub has none free. The Intel machines build both; the Apple Silicon ones have long queues.
+          - { os: "${{ vars.MAC_RUNNER || 'macos-15-intel' }}", target: aarch64-apple-darwin }
+          - { os: "${{ vars.MAC_RUNNER || 'macos-15-intel' }}", target: x86_64-apple-darwin }
           - { os: ubuntu-latest, target: x86_64-unknown-linux-musl }
           - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl }
     runs-on: ${{ matrix.os }}

@@ -42,7 +42,7 @@ Rather have a window with buttons? The app moves playlists, liked songs, albums 
 with the command.
 
 - **Windows**: [nullconvert-app.exe](https://github.com/thenullfault/nullconvert/releases/latest/download/nullconvert-app.exe)
-- **macOS**: [nullconvert-app.dmg](https://github.com/thenullfault/nullconvert/releases/latest/download/nullconvert-app.dmg)
+- **macOS**: still being built; look for the `.dmg` in the [newest release](https://github.com/thenullfault/nullconvert/releases/latest)
 - **Linux**: [nullconvert-app.AppImage](https://github.com/thenullfault/nullconvert/releases/latest/download/nullconvert-app.AppImage)
   or [nullconvert-app.deb](https://github.com/thenullfault/nullconvert/releases/latest/download/nullconvert-app.deb)
 

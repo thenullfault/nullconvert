@@ -243,6 +243,7 @@ fn track(v: &Value) -> Track {
         album: string(&own["albumName"]),
         duration_ms: own["durationInMillis"].as_u64().unwrap_or(0),
         isrc: clean_isrc(source["attributes"]["isrc"].as_str()),
+        gone: own["playParams"].is_null(),
     }
 }
 

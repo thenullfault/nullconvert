@@ -285,6 +285,7 @@ impl Catalogue {
             album: self.related(v, "albums").into_iter().next().unwrap_or_default(),
             duration_ms: duration(about["duration"].as_str().unwrap_or_default()),
             isrc: clean_isrc(about["isrc"].as_str()),
+            gone: about["availability"].as_array().is_some_and(|a| !a.iter().any(|u| u == "STREAM")),
         }
     }
 

@@ -244,6 +244,7 @@ fn from_document(d: Document) -> Found {
             album: clean(&t.album),
             duration_ms: t.duration_ms,
             isrc: clean_isrc(t.isrc.as_deref()),
+            ..Track::default()
         })
         .filter(|t| !t.title.is_empty())
         .collect();
@@ -330,6 +331,7 @@ fn from_csv(text: &str, stem: &str) -> Result<Vec<Found>> {
             album: cell(album),
             duration_ms: cell(millis).parse().ok().unwrap_or_else(|| time(&cell(seconds))),
             isrc: clean_isrc(Some(&cell(isrc))),
+            ..Track::default()
         };
         if track.title.is_empty() {
             continue;
@@ -376,6 +378,7 @@ mod tests {
             album: "Álbum \"x\"".into(),
             duration_ms: 61_000,
             isrc: isrc.map(String::from),
+            ..Track::default()
         };
         let tracks = vec![
             track("1", "=Formula", &["A", "B"], Some("GBDUW0000059")),

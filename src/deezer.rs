@@ -278,6 +278,8 @@ fn gateway_track(v: &Value) -> Track {
         album: clean(&text(&v["ALB_TITLE"])),
         duration_ms: text(&v["DURATION"]).parse::<u64>().unwrap_or(0) * 1000,
         isrc: clean_isrc(v["ISRC"].as_str()),
+        // Deezer plays the fallback instead, when there is one.
+        gone: v["RIGHTS"].as_object().is_some_and(|r| r.is_empty()) && !v["FALLBACK"].is_object(),
     }
 }
 
@@ -295,6 +297,7 @@ fn api_track(v: &Value) -> Option<Track> {
         album: clean(&text(&v["album"]["title"])),
         duration_ms: v["duration"].as_u64().unwrap_or(0) * 1000,
         isrc: clean_isrc(v["isrc"].as_str()),
+        gone: false,
     })
 }
 

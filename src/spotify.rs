@@ -126,6 +126,21 @@ impl<'a> Spotify<'a> {
         }
     }
 
+    async fn read(&self, playlist: &Playlist, market: &str) -> Result<Tracks> {
+        let entries = if playlist.liked {
+            self.all(&format!("/me/tracks{market}"), 50, None).await?
+        } else {
+            let fields = "next,items(item(id,type,name,duration_ms,is_local,is_playable,linked_from(id),artists(name),album(name),external_ids))";
+            self.all(&format!("/playlists/{}/items{market}", playlist.id), 100, Some(fields)).await?
+        };
+        // Liked songs still use the older field name.
+        let tracks: Vec<_> = entries
+            .iter()
+            .filter_map(|e| track(if e["item"].is_object() { &e["item"] } else { &e["track"] }))
+            .collect();
+        Ok(Tracks { skipped: entries.len() - tracks.len(), tracks })
+    }
+
     /// Every page of a list.
     async fn all(&self, path: &str, limit: usize, fields: Option<&str>) -> Result<Vec<Value>> {
         let limit_text = limit.to_string();
@@ -246,7 +261,12 @@ fn track(v: &Value) -> Option<Track> {
     }
     let local = v["is_local"] == true;
     Some(Track {
-        id: if local { String::new() } else { string(&v["id"]) },
+        // Spotify can show a playable twin; the playlist has the original.
+        id: match &v["linked_from"]["id"] {
+            _ if local => String::new(),
+            Value::String(original) => clean(original),
+            _ => string(&v["id"]),
+        },
         title: string(&v["name"]),
         artists: v["artists"]
             .as_array()
@@ -258,6 +278,7 @@ fn track(v: &Value) -> Option<Track> {
         album: string(&v["album"]["name"]),
         duration_ms: v["duration_ms"].as_u64().unwrap_or(0),
         isrc: clean_isrc(v["external_ids"]["isrc"].as_str()),
+        gone: v["is_playable"] == false && !local,
     })
 }
 
@@ -308,18 +329,12 @@ impl Provider for Spotify<'_> {
     }
 
     async fn tracks(&self, playlist: &Playlist) -> Result<Tracks> {
-        let entries = if playlist.liked {
-            self.all("/me/tracks", 50, None).await?
-        } else {
-            let fields = "next,items(item(id,type,name,duration_ms,is_local,artists(name),album(name),external_ids))";
-            self.all(&format!("/playlists/{}/items", playlist.id), 100, Some(fields)).await?
-        };
-        // Liked songs still use the older field name.
-        let tracks: Vec<_> = entries
-            .iter()
-            .filter_map(|e| track(if e["item"].is_object() { &e["item"] } else { &e["track"] }))
-            .collect();
-        Ok(Tracks { skipped: entries.len() - tracks.len(), tracks })
+        self.read(playlist, "").await
+    }
+
+    async fn checked(&self, playlist: &Playlist) -> Result<Tracks> {
+        // Asking for any country makes Spotify say what can be played; it uses the one of the account.
+        self.read(playlist, "?market=US").await
     }
 
     async fn by_isrc(&self, isrc: &str) -> Result<Vec<Track>> {

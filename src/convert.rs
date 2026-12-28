@@ -407,6 +407,7 @@ mod tests {
             album: String::new(),
             duration_ms: 200_000,
             isrc: isrc.map(String::from),
+            ..Track::default()
         }
     }
 

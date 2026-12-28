@@ -1,4 +1,5 @@
 mod apple;
+mod browse;
 mod convert;
 mod deezer;
 mod files;
@@ -15,6 +16,7 @@ mod spotify;
 mod store;
 mod sync;
 mod tidal;
+mod tools;
 mod ui;
 mod youtube;
 
@@ -26,8 +28,9 @@ use std::time::Instant;
 
 use anyhow::{Result, bail};
 use clap::{Args, Parser, Subcommand};
-use inquire::{Confirm, InquireError, MultiSelect, Select, validator::MinLengthValidator};
+use inquire::{Confirm, CustomType, InquireError, MultiSelect, Select, Text, validator::MinLengthValidator};
 
+use browse::{Action, Browser, What};
 use convert::Target;
 use files::{Files, Format};
 use history::count;
@@ -37,6 +40,7 @@ use net::Stop;
 use provider::Provider;
 use store::Store;
 use sync::{Pair, Sync, pair_up};
+use tools::{By, Split, Tools};
 use ui::{Live, bold, brand, dim};
 
 /// Move your music between Spotify, Deezer, YouTube Music, Tidal and Apple Music.
@@ -147,6 +151,60 @@ enum Command {
         #[command(flatten)]
         options: Options,
     },
+    /// Look through your playlists full-screen
+    #[command(visible_alias = "ui")]
+    Browse,
+    /// Put several playlists together in a new one
+    Merge {
+        #[command(flatten)]
+        which: Which,
+        /// Name of the new playlist
+        #[arg(short, long)]
+        into: Option<String>,
+        /// Make it public (it's private otherwise)
+        #[arg(short, long)]
+        public: bool,
+    },
+    /// Cut a playlist into several new ones
+    Split {
+        #[command(flatten)]
+        which: Which,
+        /// Most songs per playlist
+        #[arg(short, long, conflicts_with = "parts", value_parser = clap::value_parser!(u32).range(1..))]
+        size: Option<u32>,
+        /// Number of playlists
+        #[arg(short, long, value_parser = clap::value_parser!(u32).range(2..=100))]
+        parts: Option<u32>,
+    },
+    /// Make a sorted copy of a playlist
+    Sort {
+        #[command(flatten)]
+        which: Which,
+        #[arg(short, long, value_enum)]
+        by: Option<By>,
+        /// From Z to A, or longest first
+        #[arg(short, long)]
+        reverse: bool,
+    },
+    /// Remove songs that are in a playlist more than once
+    Dedupe {
+        #[command(flatten)]
+        which: Which,
+        /// Don't ask first
+        #[arg(short, long)]
+        yes: bool,
+    },
+    /// Find songs that can't be played any more
+    Check {
+        #[command(flatten)]
+        which: Which,
+        /// Replace them with the same song from another album, where possible
+        #[arg(short, long)]
+        fix: bool,
+        /// Don't ask first
+        #[arg(short, long)]
+        yes: bool,
+    },
     /// Keep playlists matched, also when songs are removed
     Sync {
         #[command(subcommand)]
@@ -164,6 +222,23 @@ enum Command {
     Login { service: Service },
     /// Forget a saved login
     Logout { service: Service },
+}
+
+/// The playlists to work on.
+#[derive(Args)]
+struct Which {
+    service: Service,
+    /// Playlist links or names (leave out to pick from a list)
+    playlists: Vec<String>,
+    /// All your own playlists
+    #[arg(short, long)]
+    all: bool,
+    /// Your liked songs
+    #[arg(short, long)]
+    liked: bool,
+    /// Only show what would happen
+    #[arg(short, long)]
+    dry_run: bool,
 }
 
 #[derive(Subcommand)]
@@ -302,10 +377,19 @@ async fn run(cli: Cli, store: &Store) -> Result<bool> {
         Some(Command::Import { to, files, options }) => {
             let source = Files::open(&files)?;
             ui::logo(Service::File.color(), to.color());
-            let target = [connect(to, store).await?];
+            let target = connect(to, store).await?;
             let everything = Selection { all: true, ..Selection::default() };
-            return transfer(&source, &target, &everything, &options, store).await;
+            return transfer(&source, &[target.as_ref()], &everything, &options, store).await;
         }
+        Some(Command::Browse) => return browse(store).await,
+        Some(Command::Merge { which, into, public }) => return tidy(which, Tool::Merge(into), true, public, store).await,
+        Some(Command::Split { which, size, parts }) => {
+            let how = size.map(|n| Split::Size(n as usize)).or(parts.map(|n| Split::Parts(n as usize)));
+            return tidy(which, Tool::Split(how), true, false, store).await;
+        }
+        Some(Command::Sort { which, by, reverse }) => return tidy(which, Tool::Sort(by, reverse), true, false, store).await,
+        Some(Command::Dedupe { which, yes }) => return tidy(which, Tool::Dedupe, yes, false, store).await,
+        Some(Command::Check { which, fix, yes }) => return tidy(which, Tool::Check(fix), yes, false, store).await,
         Some(Command::Sync { action }) => return sync(action, store).await,
         Some(Command::Undo { yes }) => return undo(yes, store).await,
         Some(Command::History) => {
@@ -348,6 +432,7 @@ async fn run(cli: Cli, store: &Store) -> Result<bool> {
     for service in to {
         targets.push(connect(service, store).await?);
     }
+    let targets: Vec<&dyn Provider> = targets.iter().map(AsRef::as_ref).collect();
     transfer(source.as_ref(), &targets, &cli.selection, &cli.options, store).await
 }
 
@@ -359,7 +444,7 @@ async fn connect(service: Service, store: &Store) -> Result<Box<dyn Provider + '
 
 async fn transfer(
     from: &dyn Provider,
-    targets: &[Box<dyn Provider + '_>],
+    targets: &[&dyn Provider],
     selection: &Selection,
     options: &Options,
     store: &Store,
@@ -370,17 +455,25 @@ async fn transfer(
     let kinds: Vec<Kind> =
         [Kind::Album, Kind::Artist].into_iter().filter(|k| from.has(*k) && targets.iter().any(|t| t.has(*k))).collect();
     let chosen = choose(selection, from, mine, &kinds).await?;
+    transfer_all(from, targets, &chosen, options, store).await
+}
 
+async fn transfer_all(
+    from: &dyn Provider,
+    targets: &[&dyn Provider],
+    chosen: &[Thing],
+    options: &Options,
+    store: &Store,
+) -> Result<bool> {
     let started = Instant::now();
     let mut report = Report::default();
-    for target in targets {
-        let to = target.as_ref();
+    for &to in targets {
         println!();
         if targets.len() > 1 {
             println!("  {}", brand(to.service()));
         }
         // One service having a bad day shouldn't keep the others from working.
-        match transfer_to(from, to, &chosen, options, store, &mut report).await {
+        match transfer_to(from, to, chosen, options, store, &mut report).await {
             Ok(()) => {}
             Err(e) if e.is::<InquireError>() => return Err(e),
             Err(e) => {
@@ -455,13 +548,17 @@ async fn export(from: Service, selection: &Selection, format: Format, output: &s
     let source = connect(from, store).await?;
     let mine = source.playlists().await?;
     let chosen = choose(selection, source.as_ref(), mine, &[]).await?;
+    export_all(source.as_ref(), &chosen, format, output).await
+}
+
+async fn export_all(source: &dyn Provider, chosen: &[Thing], format: Format, output: &std::path::Path) -> Result<bool> {
     println!();
-    for thing in &chosen {
+    for thing in chosen {
         let Thing::Playlist(playlist) = thing else { continue };
         let live = Live::spinner(&format!("Reading {}", bold(&playlist.name)));
         let read = source.tracks(playlist).await?;
         drop(live);
-        let path = files::export(output, format, from, playlist, &read.tracks)?;
+        let path = files::export(output, format, source.service(), playlist, &read.tracks)?;
         ui::done(&format!("{}  {}", bold(&playlist.name), count(read.tracks.len(), "track")));
         println!("    {}", dim(&path.display().to_string()));
     }
@@ -696,6 +793,158 @@ fn ago(then: u64) -> String {
         s @ 3600..=86_399 => format!("{} ago", count(s as usize / 3600, "hour")),
         s => format!("{} ago", count(s as usize / 86_400, "day")),
     }
+}
+
+enum Tool {
+    Merge(Option<String>),
+    Split(Option<Split>),
+    Sort(Option<By>, bool),
+    Dedupe,
+    Check(bool),
+}
+
+async fn tidy(which: Which, tool: Tool, yes: bool, public: bool, store: &Store) -> Result<bool> {
+    let Which { service, playlists, all, liked, dry_run } = which;
+    let on = connect(service, store).await?;
+    let mine = on.playlists().await?;
+    let selection = Selection { playlists, all, liked, ..Selection::default() };
+    let chosen = choose(&selection, on.as_ref(), mine.clone(), &[]).await?;
+    let chosen: Vec<Playlist> = chosen
+        .into_iter()
+        .filter_map(|t| match t {
+            // Found by link, a playlist doesn't always say whose it is.
+            Thing::Playlist(p) => Some(mine.iter().find(|m| m.id == p.id).cloned().unwrap_or(p)),
+            Thing::Library(_) => None,
+        })
+        .collect();
+    let tools = Tools { on: on.as_ref(), store, dry_run, yes, public };
+    use_tool(&tools, tool, &chosen).await
+}
+
+async fn use_tool(tools: &Tools<'_>, tool: Tool, chosen: &[Playlist]) -> Result<bool> {
+    let missing = |what: &str| anyhow::anyhow!("add {what}");
+    let ask = ui::interactive();
+    // Settle the questions first, so the rest can run by itself.
+    let tool = match tool {
+        Tool::Merge(name) => {
+            if chosen.len() < 2 {
+                bail!("pick at least two playlists to merge");
+            }
+            let names = chosen.iter().map(|p| p.name.as_str()).collect::<Vec<_>>().join(" + ");
+            Tool::Merge(Some(match name {
+                Some(name) => name,
+                None if ask => Text::new("Name of the new playlist:").with_default(&names).prompt()?,
+                None => names,
+            }))
+        }
+        Tool::Split(None) if ask => {
+            let size = CustomType::<usize>::new("Most songs per playlist:")
+                .with_default(100)
+                .with_error_message("Type a number")
+                .prompt()?;
+            Tool::Split(Some(Split::Size(size.max(1))))
+        }
+        Tool::Split(None) => return Err(missing("--size 100 or --parts 3")),
+        Tool::Sort(None, reverse) if ask => Tool::Sort(Some(Select::new("In what order?", By::ALL.to_vec()).prompt()?), reverse),
+        Tool::Sort(None, _) => return Err(missing("--by title, artist, album, length, reverse or shuffle")),
+        tool => tool,
+    };
+    println!();
+    if !matches!(tool, Tool::Dedupe | Tool::Check(_)) && !tools.dry_run && !tools.public {
+        warn_exposed(tools.on);
+    }
+    if let Tool::Merge(Some(name)) = &tool {
+        tools.merge(chosen, name).await?;
+        return Ok(true);
+    }
+    let mut ok = true;
+    for playlist in chosen {
+        let result = match &tool {
+            Tool::Split(Some(how)) => tools.split(playlist, *how).await,
+            Tool::Sort(Some(by), reverse) => tools.sort(playlist, *by, *reverse).await,
+            Tool::Check(fix) => tools.check(playlist, *fix).await,
+            _ => tools.dedupe(playlist).await,
+        };
+        match result {
+            Ok(()) => {}
+            Err(e) if e.is::<InquireError>() => return Err(e),
+            Err(e) => {
+                ok = false;
+                ui::fail(&format!("{}: {e:#}", bold(&playlist.name)));
+                if e.is::<Stop>() {
+                    break;
+                }
+            }
+        }
+    }
+    if tools.dry_run {
+        ui::note("Dry run: nothing was changed");
+    }
+    Ok(ok)
+}
+
+async fn browse(store: &Store) -> Result<bool> {
+    if !ui::interactive() {
+        bail!("browsing needs a terminal");
+    }
+    let mut browser = Browser::new(store);
+    while let Some(action) = browser.choose().await? {
+        let touched: Vec<Service> = match &action.what {
+            What::Convert(to) => to.clone(),
+            _ => vec![action.service],
+        };
+        store.history.next(net::unix());
+        match act(action, &browser, store).await {
+            Ok(_) => {}
+            // Backing out of a question only goes back to the list.
+            Err(e) if matches!(e.downcast_ref(), Some(InquireError::OperationCanceled)) => {}
+            Err(e) if e.is::<InquireError>() => return Err(e),
+            Err(e) => ui::fail(&format!("{e:#}")),
+        }
+        store.flush()?;
+        for service in touched {
+            browser.forget(service);
+        }
+        println!();
+        match Text::new("Press enter to go back").with_help_message("esc to stop here").prompt() {
+            Ok(_) => {}
+            Err(InquireError::OperationCanceled) => break,
+            Err(e) => return Err(e.into()),
+        }
+    }
+    Ok(true)
+}
+
+async fn act(action: Action, browser: &Browser<'_>, store: &Store) -> Result<bool> {
+    let Action { what, service, playlists } = action;
+    if what == What::Login {
+        setup::login(service, store).await?;
+        return Ok(true);
+    }
+    let Some(on) = browser.provider(service) else { bail!("{service} isn't ready yet") };
+    let things = || playlists.iter().cloned().map(Thing::Playlist).collect::<Vec<_>>();
+    let tool = match what {
+        What::Convert(to) => {
+            let mut targets = Vec::new();
+            for service in to {
+                targets.push(connect(service, store).await?);
+            }
+            let targets: Vec<&dyn Provider> = targets.iter().map(AsRef::as_ref).collect();
+            let options = Options { new: false, public: false, dry_run: false, yes: false };
+            return transfer_all(on.as_ref(), &targets, &things(), &options, store).await;
+        }
+        What::Export => {
+            let folder = Text::new("Folder to put them in:").with_default(".").prompt()?;
+            return export_all(on.as_ref(), &things(), Format::Csv, std::path::Path::new(folder.trim())).await;
+        }
+        What::Merge => Tool::Merge(None),
+        What::Split => Tool::Split(None),
+        What::Sort => Tool::Sort(None, false),
+        What::Check => Tool::Check(true),
+        What::Dedupe | What::Login => Tool::Dedupe,
+    };
+    let tools = Tools { on: on.as_ref(), store, dry_run: false, yes: false, public: false };
+    use_tool(&tools, tool, &playlists).await
 }
 
 /// Something that can be converted.

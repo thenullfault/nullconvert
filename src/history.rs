@@ -35,8 +35,8 @@ pub struct Step {
 /// The file of the run in progress. Only made once something changes.
 pub struct History {
     dir: PathBuf,
-    started: u64,
-    file: Mutex<Option<fs::File>>,
+    /// When the run started, and its file.
+    file: Mutex<(u64, Option<fs::File>)>,
 }
 
 pub struct Run {
@@ -48,15 +48,22 @@ pub struct Run {
 
 impl History {
     pub fn new(dir: PathBuf, started: u64) -> Self {
-        History { dir, started, file: Mutex::new(None) }
+        History { dir, file: Mutex::new((started, None)) }
+    }
+
+    /// What follows is a new run, to be undone by itself.
+    pub fn next(&self, now: u64) {
+        let mut file = self.file.lock().unwrap();
+        *file = (now.max(file.0 + 1), None);
     }
 
     pub fn record(&self, service: Service, change: Change) -> Result<()> {
         let write = || -> Result<()> {
-            let mut file = self.file.lock().unwrap();
+            let mut guard = self.file.lock().unwrap();
+            let (started, file) = &mut *guard;
             if file.is_none() {
                 private_dir(&self.dir)?;
-                let path = self.dir.join(format!("{}.jsonl", self.started));
+                let path = self.dir.join(format!("{started}.jsonl"));
                 let mut options = fs::OpenOptions::new();
                 options.append(true).create(true);
                 #[cfg(unix)]

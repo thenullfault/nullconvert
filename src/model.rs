@@ -92,6 +92,8 @@ pub struct Track {
     /// 0 when unknown.
     pub duration_ms: u64,
     pub isrc: Option<String>,
+    /// Listed, but the service says it can't be played any more.
+    pub gone: bool,
 }
 
 impl Track {

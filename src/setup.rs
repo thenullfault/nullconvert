@@ -16,7 +16,10 @@ use crate::ui::{self, Live, bold, brand, dim};
 use crate::youtube::{self, Youtube};
 
 pub async fn connect(service: Service, store: &Store) -> Result<Box<dyn Provider + '_>> {
-    match try_saved(service, store).await {
+    let live = Live::spinner(&format!("Connecting to {}", brand(service)));
+    let saved = try_saved(service, store).await;
+    drop(live);
+    match saved {
         Ok(Some(provider)) => return Ok(provider),
         Ok(None) => {}
         Err(e) if matches!(e.downcast_ref(), Some(Stop::Auth(_))) && ui::interactive() => ui::warn(&e.to_string()),
@@ -68,9 +71,9 @@ async fn open_deezer(arl: &str) -> Result<Deezer> {
     if site.is_empty() { Deezer::connect(arl).await } else { Deezer::connect_to(arl, &site, &site).await }
 }
 
-async fn try_saved(service: Service, store: &Store) -> Result<Option<Box<dyn Provider + '_>>> {
+/// Use the saved login, if there is one. Quiet, as the full-screen mode uses it too.
+pub async fn try_saved(service: Service, store: &Store) -> Result<Option<Box<dyn Provider + '_>>> {
     let saved = store.credentials();
-    let _live = Live::spinner(&format!("Connecting to {}", brand(service)));
     Ok(match service {
         Service::File => None,
         Service::Spotify => match (saved.spotify_client_id, saved.spotify) {

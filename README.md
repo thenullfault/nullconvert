@@ -70,6 +70,8 @@ nullconvert spotify deezer https://open.spotify.com/playlist/...
 nullconvert spotify deezer --everything          # playlists, liked songs, albums and artists
 nullconvert spotify deezer --all --dry-run       # only look, change nothing
 
+nullconvert browse                               # look around full-screen, and do all of this from there
+
 nullconvert undo                                 # take back the last run
 nullconvert history                              # what earlier runs changed
 
@@ -98,6 +100,24 @@ nullconvert import deezer songs.csv              # turn files into playlists
 **Covers** are copied to Spotify. The other services have no known way to set them.
 
 For scripts, `NULLCONVERT_DEEZER_ARL` replaces the saved Deezer login and `NULLCONVERT_HOME` changes where data is kept.
+
+## Tidy up playlists
+
+```sh
+nullconvert merge spotify "Road trip" "Gym" --into "Everything"
+nullconvert split spotify "Road trip" --size 100    # or --parts 3
+nullconvert sort spotify "Road trip" --by artist    # title, album, length, reverse, shuffle
+nullconvert dedupe spotify "Road trip"              # remove songs that are in there twice
+nullconvert check deezer --all                      # find songs that can't be played any more
+nullconvert check deezer --all --fix                # and replace them with the same song from another album
+```
+
+Merging, splitting and sorting make new playlists and leave the originals alone. `dedupe` and `check --fix` change the
+playlist itself: they show what they found and ask first. `--dry-run` only looks, and `nullconvert undo` takes any of it back.
+Songs that are put back or replaced end up at the end of the playlist.
+
+Songs with the same title, artist and length count as duplicates, also when they come from different albums.
+Live versions and remixes don't.
 
 ## Keep playlists in sync
 

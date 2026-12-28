@@ -42,6 +42,10 @@ pub trait Provider: Send + Sync {
 
     async fn playlists(&self) -> Result<Vec<Playlist>>;
     async fn tracks(&self, playlist: &Playlist) -> Result<Tracks>;
+    /// The tracks with [`Track::gone`] filled in, for services where that takes more work.
+    async fn checked(&self, playlist: &Playlist) -> Result<Tracks> {
+        self.tracks(playlist).await
+    }
     /// Look up a playlist by link; `None` if the text isn't a link of this service.
     async fn playlist_at(&self, _link: &str) -> Result<Option<Playlist>> {
         Ok(None)

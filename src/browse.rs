@@ -13,6 +13,7 @@ use anyhow::Result;
 use futures::{FutureExt, StreamExt, stream::FuturesUnordered};
 use inquire::InquireError;
 use ratatui::crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+use ratatui::crossterm::{execute, terminal};
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style, Stylize};
 use ratatui::text::{Line, Span};
@@ -136,7 +137,7 @@ impl<'s> Browser<'s> {
     /// Run until the user chooses something. `None` means they're done.
     pub async fn choose(&mut self) -> Result<Option<Action>> {
         let mut terminal = ratatui::try_init()?;
-        let result = match terminal.clear() {
+        let result = match clear() {
             Ok(()) => self.run(&mut terminal).await,
             Err(e) => Err(e.into()),
         };
@@ -512,6 +513,11 @@ async fn open(service: Service, store: &Store) -> Loaded<'_> {
         Ok(Some((provider, mine)))
     };
     Loaded::Service(service, look.await)
+}
+
+/// The library's own way first asks where the cursor is, which not every terminal answers.
+fn clear() -> std::io::Result<()> {
+    execute!(std::io::stdout(), terminal::Clear(terminal::ClearType::All))
 }
 
 fn moved(from: Option<usize>, by: isize, len: usize) -> Option<usize> {

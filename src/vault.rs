@@ -11,6 +11,8 @@ use rand::RngCore;
 use ring::aead::{AES_256_GCM, Aad, LessSafeKey, Nonce, UnboundKey};
 use serde::{Deserialize, Serialize};
 
+use crate::lang::tr;
+
 const NAME: &str = "nullconvert";
 type Key = [u8; 32];
 
@@ -43,6 +45,14 @@ pub struct Opened {
     pub sealed: bool,
 }
 
+pub enum Safe {
+    Yes(Vec<u8>),
+    /// Plain text, because that was asked for.
+    ByChoice,
+    /// Plain text, because there is no other way right now, and why.
+    No(String),
+}
+
 impl Vault {
     pub fn new(account: Option<String>) -> Self {
         Vault { account, key: None }
@@ -53,13 +63,13 @@ impl Vault {
             return Ok(Opened { text: Some(bytes.to_vec()), sealed: false });
         };
         if file.sealed != 1 {
-            bail!("your logins were saved by a newer version. Run `nullconvert update`");
+            bail!("{}", t!("your logins were saved by a newer version. Run `nullconvert update`"));
         }
         let account = self.account.as_deref().unwrap_or("default");
         let key = match system::read(account) {
             Answer::Key(key) => key,
             Answer::Nothing => return Ok(Opened { text: None, sealed: true }),
-            Answer::Unavailable(why) => bail!("your logins are locked, because {why}{}", system::HINT),
+            Answer::Unavailable(why) => bail!("{}", t!("your logins are locked, because {}{}", why, tr(system::HINT))),
         };
         let text = unseal(&key, &file);
         if text.is_some() {
@@ -68,27 +78,28 @@ impl Vault {
         Ok(Opened { text, sealed: true })
     }
 
-    /// Encrypt, or `None` when this system has nowhere safe to keep a key.
-    pub fn seal(&mut self, text: &[u8]) -> Result<Option<Vec<u8>>> {
-        let Some(account) = &self.account else { return Ok(None) };
+    /// Encrypt, if this system has somewhere safe to keep the key.
+    pub fn seal(&mut self, text: &[u8]) -> Result<Safe> {
+        let Some(account) = &self.account else { return Ok(Safe::ByChoice) };
         let key = match self.key {
             Some(key) => key,
             None => match system::read(account) {
                 Answer::Key(key) => key,
-                Answer::Unavailable(_) => return Ok(None),
+                Answer::Unavailable(why) => return Ok(Safe::No(why)),
                 Answer::Nothing => {
                     let mut key = Key::default();
                     rand::rng().fill_bytes(&mut key);
                     // Only trust it once it comes back: losing it means signing in everywhere again.
                     match system::write(account, &key).map(|()| system::read(account)) {
                         Ok(Answer::Key(back)) if back == key => key,
-                        _ => return Ok(None),
+                        Ok(Answer::Unavailable(why)) => return Ok(Safe::No(why)),
+                        _ => return Ok(Safe::No(tr("this system didn't want to keep a key").into())),
                     }
                 }
             },
         };
         self.key = Some(key);
-        seal(&key, text).map(Some)
+        seal(&key, text).map(Safe::Yes)
     }
 }
 
@@ -103,7 +114,7 @@ fn seal(key: &Key, text: &[u8]) -> Result<Vec<u8>> {
     cipher(key)
         .seal_in_place_append_tag(Nonce::assume_unique_for_key(nonce), Aad::from(NAME), &mut data)
         .ok()
-        .context("could not encrypt your logins")?;
+        .context(tr("could not encrypt your logins"))?;
     Ok(serde_json::to_vec(&Sealed { sealed: 1, nonce: BASE64.encode(nonce), data: BASE64.encode(data) })?)
 }
 
@@ -132,7 +143,7 @@ mod system {
                 Err(_) => Answer::Nothing,
             },
             Err(keyring::Error::NoEntry) => Answer::Nothing,
-            Err(e) => Answer::Unavailable(format!("Credential Manager said: {e}")),
+            Err(e) => Answer::Unavailable(t!("Credential Manager said: {}", e)),
         }
     }
 
@@ -159,8 +170,8 @@ mod system {
                 from_text(&String::from_utf8_lossy(&o.stdout)).map_or(Answer::Nothing, Answer::Key)
             }
             Ok(o) if o.status.code() == Some(44) => Answer::Nothing,
-            Ok(_) => Answer::Unavailable("the Keychain can't be opened".into()),
-            Err(e) => Answer::Unavailable(format!("the Keychain can't be reached: {e}")),
+            Ok(_) => Answer::Unavailable(tr("the Keychain can't be opened").into()),
+            Err(e) => Answer::Unavailable(t!("the Keychain can't be reached: {}", e)),
         }
     }
 
@@ -168,7 +179,7 @@ mod system {
         // Typed in rather than an argument, which other programs could see.
         let mut tool =
             Command::new(TOOL).arg("-i").stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn()?;
-        let line = format!("add-generic-password -U -a {account} -s {NAME} -w {}\n", BASE64.encode(key));
+        let line = format!("add-generic-password -U -a {} -s {} -w {}\n", account, NAME, BASE64.encode(key));
         tool.stdin.take().expect("piped").write_all(line.as_bytes())?;
         tool.wait()?;
         Ok(())
@@ -192,8 +203,8 @@ mod system {
             }
             // It only explains itself when something is wrong.
             Ok(o) if o.stderr.is_empty() => Answer::Nothing,
-            Ok(_) => Answer::Unavailable("the keyring can't be opened".into()),
-            Err(_) => Answer::Unavailable("secret-tool isn't installed".into()),
+            Ok(_) => Answer::Unavailable(tr("the keyring can't be opened").into()),
+            Err(_) => Answer::Unavailable(tr("secret-tool isn't installed").into()),
         }
     }
 
@@ -232,6 +243,6 @@ mod tests {
         let mut vault = Vault::new(None);
         let opened = vault.open(b"{\"deezer_arl\":\"x\"}").unwrap();
         assert!(!opened.sealed && opened.text.unwrap() == b"{\"deezer_arl\":\"x\"}");
-        assert!(vault.seal(b"x").unwrap().is_none());
+        assert!(matches!(vault.seal(b"x").unwrap(), Safe::ByChoice));
     }
 }

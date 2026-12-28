@@ -11,6 +11,7 @@ use anyhow::{Result, bail};
 use inquire::Confirm;
 use rand::seq::SliceRandom;
 
+use crate::lang::tr;
 use crate::history::{Change, count};
 use crate::job::playlist_link;
 use crate::matcher::{SURE, core_title, normalize, score};
@@ -50,12 +51,12 @@ impl By {
 impl std::fmt::Display for By {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
-            By::Title => "by title",
-            By::Artist => "by artist",
-            By::Album => "by album",
-            By::Length => "by length",
-            By::Reverse => "reversed",
-            By::Shuffle => "shuffled",
+            By::Title => tr("by title"),
+            By::Artist => tr("by artist"),
+            By::Album => tr("by album"),
+            By::Length => tr("by length"),
+            By::Reverse => tr("reversed"),
+            By::Shuffle => tr("shuffled"),
         })
     }
 }
@@ -136,13 +137,13 @@ fn show<'t>(lines: impl ExactSizeIterator<Item = (&'t Track, String)>) {
         println!("   {} {} {}", dim("·"), track.label(), dim(&why));
     }
     if more > 0 {
-        println!("   {}", dim(&format!("and {more} more")));
+        println!("   {}", dim(&t!("and {} more", more)));
     }
 }
 
 impl Tools<'_> {
     async fn read(&self, playlist: &Playlist) -> Result<Tracks> {
-        let live = Live::spinner(&format!("Reading {}", bold(&playlist.name)));
+        let live = Live::spinner(&t!("Reading {}", bold(&playlist.name)));
         let read = self.on.tracks(playlist).await?;
         drop(live);
         Ok(read)
@@ -152,7 +153,7 @@ impl Tools<'_> {
     async fn songs(&self, playlist: &Playlist) -> Result<Vec<Track>> {
         let read = self.read(playlist).await?;
         if read.skipped > 0 {
-            ui::note(&format!("{}: {} left out that isn't a song or was taken down", playlist.name, read.skipped));
+            ui::note(&t!("{}: {} left out that isn't a song or was taken down", playlist.name, read.skipped));
         }
         Ok(read.tracks)
     }
@@ -162,7 +163,7 @@ impl Tools<'_> {
             return Ok(true);
         }
         if !ui::interactive() {
-            bail!("add --yes to change playlists without being asked, or --dry-run to only look");
+            bail!("{}", t!("add --yes to change playlists without being asked, or --dry-run to only look"));
         }
         Ok(Confirm::new(question).with_default(false).prompt()?)
     }
@@ -170,10 +171,10 @@ impl Tools<'_> {
     /// Changing a playlist in place needs more rights than reading it.
     fn may_change(&self, playlist: &Playlist) -> Result<()> {
         if !self.on.removes() {
-            bail!("{} doesn't let other apps remove songs", self.on.service());
+            bail!("{}", t!("{} doesn't let other apps remove songs", self.on.service()));
         }
         if !playlist.liked && !playlist.owned {
-            bail!("this playlist belongs to someone else");
+            bail!("{}", t!("this playlist belongs to someone else"));
         }
         Ok(())
     }
@@ -182,20 +183,20 @@ impl Tools<'_> {
     async fn make(&self, name: &str, tracks: &[Track]) -> Result<()> {
         let ids = ids(tracks);
         if ids.is_empty() {
-            bail!("there are no songs to put in \"{name}\"");
+            bail!("{}", t!("there are no songs to put in \"{}\"", name));
         }
         let local = tracks.len() - ids.len();
         if local > 0 {
-            ui::warn(&format!("{} left out: your own files can't be added by apps", count(local, "song")));
+            ui::warn(&t!("{} left out: your own files can't be added by apps", count(local, "song")));
         }
         if self.dry_run {
-            ui::done(&format!("{}  {} · not made", bold(name), count(ids.len(), "song")));
+            ui::done(&t!("{}  {} · not made", bold(name), count(ids.len(), "song")));
             return Ok(());
         }
         let several = ids.len() > self.on.capacity();
         for (i, part) in ids.chunks(self.on.capacity()).enumerate() {
             let name = if several { format!("{name} ({})", i + 1) } else { name.to_string() };
-            let live = Live::spinner(&format!("Making {}", bold(&name)));
+            let live = Live::spinner(&t!("Making {}", bold(&name)));
             let service = self.on.service();
             let id = self.on.create(&name, "", self.public).await?;
             self.store.history.record(service, Change::Created { playlist: id.clone(), name: name.clone() })?;
@@ -204,7 +205,7 @@ impl Tools<'_> {
             ui::done(&format!("{}  {}", bold(&name), count(part.len() - refused, "song")));
             println!("    {}", dim(&playlist_link(service, &id)));
             if refused > 0 {
-                ui::warn(&format!("{} refused by {service}", count(refused, "song")));
+                ui::warn(&t!("{} refused by {}", count(refused, "song"), service));
             }
         }
         Ok(())
@@ -248,7 +249,7 @@ impl Tools<'_> {
         let tracks = self.songs(playlist).await?;
         let sizes = parts(tracks.len(), how);
         if sizes.len() < 2 {
-            bail!("it has {}, so there is nothing to split", count(tracks.len(), "song"));
+            bail!("{}", t!("it has {}, so there is nothing to split", count(tracks.len(), "song")));
         }
         let mut rest = &tracks[..];
         for (i, size) in sizes.iter().enumerate() {
@@ -268,7 +269,7 @@ impl Tools<'_> {
         let mut i = 0..;
         tracks.retain(|_| !repeats.contains(&i.next().expect("endless")));
         if !repeats.is_empty() {
-            ui::note(&format!("{} in more than one place, added once", count(repeats.len(), "song")));
+            ui::note(&t!("{} in more than one place, added once", count(repeats.len(), "song")));
         }
         self.make(name, &tracks).await
     }
@@ -277,13 +278,13 @@ impl Tools<'_> {
         let tracks = self.read(playlist).await?.tracks;
         let found = duplicates(&tracks);
         if found.is_empty() {
-            ui::done(&format!("{}  no duplicates", bold(&playlist.name)));
+            ui::done(&t!("{}  no duplicates", bold(&playlist.name)));
             return Ok(());
         }
         println!("  {}  {}", bold(&playlist.name), count(found.len(), "duplicate"));
         show(found.iter().map(|&(first, again)| {
             let (a, b) = (&tracks[first], &tracks[again]);
-            let how = if a.id == b.id { "same song".into() } else { format!("also from {}", if a.album.is_empty() { "elsewhere" } else { &a.album }) };
+            let how = if a.id == b.id { tr("same song").into() } else { t!("also from {}", if a.album.is_empty() { tr("elsewhere") } else { &a.album }) };
             (b, how)
         }));
         if self.dry_run {
@@ -300,16 +301,16 @@ impl Tools<'_> {
             }
         }
         if other.is_empty() && twice.is_empty() {
-            ui::note("These are your own files, which apps can't remove");
+            ui::note(tr("These are your own files, which apps can't remove"));
             return Ok(());
         }
         if !twice.is_empty() {
-            ui::note(&format!("{} will move to the end of the playlist", count(twice.len(), "song")));
+            ui::note(&t!("{} will move to the end of the playlist", count(twice.len(), "song")));
         }
-        if !self.agreed("Remove the duplicates?")? {
+        if !self.agreed(tr("Remove the duplicates?"))? {
             return Ok(());
         }
-        let live = Live::spinner("Removing duplicates");
+        let live = Live::spinner(tr("Removing duplicates"));
         self.remove(playlist, &other).await?;
         let mut lost = 0;
         // In small steps, so that little is missing if it's interrupted halfway.
@@ -319,32 +320,32 @@ impl Tools<'_> {
         }
         drop(live);
         if lost > 0 {
-            ui::warn(&format!("{} could not be put back. `nullconvert undo` tries again", count(lost, "song")));
+            ui::warn(&t!("{} could not be put back. `nullconvert undo` tries again", count(lost, "song")));
         }
-        ui::done(&format!("{}  {} removed", bold(&playlist.name), count(found.len(), "duplicate")));
+        ui::done(&t!("{}  {} removed", bold(&playlist.name), count(found.len(), "duplicate")));
         Ok(())
     }
 
     /// Find songs that can't be played any more, and optionally replace them.
     pub async fn check(&self, playlist: &Playlist, fix: bool) -> Result<()> {
-        let live = Live::spinner(&format!("Checking {}", bold(&playlist.name)));
+        let live = Live::spinner(&t!("Checking {}", bold(&playlist.name)));
         let read = self.on.checked(playlist).await?;
         drop(live);
         let gone: Vec<&Track> = read.tracks.iter().filter(|t| t.gone).collect();
         if gone.is_empty() && read.skipped == 0 {
-            ui::done(&format!("{}  all {} can be played", bold(&playlist.name), count(read.tracks.len(), "song")));
+            ui::done(&t!("{}  all {} can be played", bold(&playlist.name), count(read.tracks.len(), "song")));
             return Ok(());
         }
-        println!("  {}  {} can't be played", bold(&playlist.name), count(gone.len(), "song"));
+        println!("  {}", t!("{}  {} can't be played", bold(&playlist.name), count(gone.len(), "song")));
         if read.skipped > 0 {
-            ui::note(&format!("{} more without a song to show: episodes, videos, or songs that were taken down", read.skipped));
+            ui::note(&t!("{} more without a song to show: episodes, videos, or songs that were taken down", read.skipped));
         }
         if !fix || gone.is_empty() {
             show(gone.iter().map(|t| (*t, t.album.clone())));
             return Ok(());
         }
 
-        let live = Live::spinner("Looking for the same songs elsewhere");
+        let live = Live::spinner(tr("Looking for the same songs elsewhere"));
         let mut swaps = Vec::new();
         for track in &gone {
             if let Some(new) = self.replacement(track).await? {
@@ -353,20 +354,20 @@ impl Tools<'_> {
         }
         drop(live);
         let missing: Vec<&&Track> = gone.iter().filter(|t| !swaps.iter().any(|(old, _)| std::ptr::eq(**t, *old))).collect();
-        show(missing.iter().map(|t| (**t, "no replacement found".into())));
+        show(missing.iter().map(|t| (**t, tr("no replacement found").into())));
         if swaps.is_empty() {
             return Ok(());
         }
-        show(swaps.iter().map(|(old, new)| (*old, if new.album.is_empty() { format!("→ {}", new.label()) } else { format!("→ {}, from {}", new.label(), new.album) })));
+        show(swaps.iter().map(|(old, new)| (*old, if new.album.is_empty() { format!("→ {}", new.label()) } else { t!("→ {}, from {}", new.label(), new.album) })));
         if self.dry_run {
             return Ok(());
         }
         self.may_change(playlist)?;
-        ui::note("Replacements go to the end of the playlist");
-        if !self.agreed("Replace them?")? {
+        ui::note(tr("Replacements go to the end of the playlist"));
+        if !self.agreed(tr("Replace them?"))? {
             return Ok(());
         }
-        let live = Live::spinner("Replacing");
+        let live = Live::spinner(tr("Replacing"));
         let mut have: HashSet<&str> = read.tracks.iter().filter(|t| !t.gone).map(|t| t.id.as_str()).collect();
         let mut replaced = 0;
         for (old, new) in &swaps {
@@ -382,7 +383,7 @@ impl Tools<'_> {
                     self.add(&playlist.id, &playlist.name, std::slice::from_ref(&new.id)).await?
                 };
                 if refused > 0 {
-                    ui::warn(&format!("{} was refused, so the old one stays", new.label()));
+                    ui::warn(&t!("{} was refused, so the old one stays", new.label()));
                     continue;
                 }
             }
@@ -390,7 +391,7 @@ impl Tools<'_> {
             replaced += 1;
         }
         drop(live);
-        ui::done(&format!("{}  {} replaced", bold(&playlist.name), count(replaced, "song")));
+        ui::done(&t!("{}  {} replaced", bold(&playlist.name), count(replaced, "song")));
         Ok(())
     }
 

@@ -9,6 +9,7 @@ use std::collections::{HashMap, HashSet};
 use anyhow::{Result, bail};
 use serde::{Deserialize, Serialize};
 
+use crate::lang::tr;
 use crate::convert::{Outcome, find_all, image};
 use crate::history::Change;
 use crate::model::{Playlist, Service, Track};
@@ -40,6 +41,17 @@ pub struct Pair {
     /// What happened then.
     #[serde(default)]
     pub note: String,
+    #[serde(default)]
+    pub outcome: Went,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Went {
+    #[default]
+    Same,
+    Changed,
+    Failed,
 }
 
 impl Side {
@@ -71,17 +83,17 @@ impl Plan {
     pub fn summary(&self) -> String {
         let mut parts = Vec::new();
         for (n, what) in [
-            (self.add_to.len() + self.add_from.len(), "added"),
-            (self.remove_to.len() + self.remove_from.len(), "removed"),
-            (self.open, "without a match"),
-            (self.held, "removals held back"),
+            (self.add_to.len() + self.add_from.len(), tr("added")),
+            (self.remove_to.len() + self.remove_from.len(), tr("removed")),
+            (self.open, tr("without a match")),
+            (self.held, tr("removals held back")),
         ] {
             if n > 0 {
                 parts.push(format!("{n} {what}"));
             }
         }
         if self.is_empty() {
-            parts.insert(0, "up to date".into());
+            parts.insert(0, tr("up to date").into());
         }
         parts.join(", ")
     }
@@ -258,10 +270,7 @@ impl Sync<'_> {
             let gone_b = pair.known.iter().filter(|(_, y)| !in_b.contains(y)).count();
             for (gone, service, matters) in [(gone_a, pair.from.service, true), (gone_b, pair.to.service, pair.both)] {
                 if matters && suspicious(pair.known.len(), gone) {
-                    bail!(
-                        "{gone} of {} songs disappeared on {service}. If you meant that, run `nullconvert sync run --force`",
-                        pair.known.len()
-                    );
+                    bail!("{}", t!("{} of {} songs disappeared on {}. If you meant that, run `nullconvert sync run --force`", gone, pair.known.len(), service));
                 }
             }
         }
@@ -291,7 +300,7 @@ impl Sync<'_> {
             (self.to, &pair.to, b_ids.len(), plan.add_to.len(), plan.remove_to.len()),
         ] {
             if !side.playlist().liked && now + more > provider.capacity() + less {
-                bail!("a {} playlist holds at most {} songs", side.service, provider.capacity());
+                bail!("{}", t!("a {} playlist holds at most {} songs", side.service, provider.capacity()));
             }
         }
         if self.dry_run {
@@ -369,20 +378,17 @@ pub async fn pair_up(
 ) -> Result<Pair> {
     let follower = [(to, true), (from, both)].into_iter().find(|(p, written)| *written && !p.removes());
     if let Some((provider, _)) = follower {
-        bail!(
-            "{} doesn't let other apps remove songs, so a playlist there can't be kept in sync. You can convert it instead",
-            provider.service()
-        );
+        bail!("{}", t!("{} doesn't let other apps remove songs, so a playlist there can't be kept in sync. You can convert it instead", provider.service()));
     }
     if both && !source.owned {
-        bail!("this playlist belongs to someone else, so it can only be followed in one direction");
+        bail!("{}", t!("this playlist belongs to someone else, so it can only be followed in one direction"));
     }
     let target = if source.liked {
         source.id.clone()
     } else {
         let linked = store.linked(from.service(), &source.id, to.service());
         if linked.len() > 1 {
-            bail!("this playlist was split over {} playlists, which can't be kept in sync", linked.len());
+            bail!("{}", t!("this playlist was split over {} playlists, which can't be kept in sync", linked.len()));
         }
         match linked.into_iter().find(|id| existing.get(id).is_some_and(|p| p.owned)) {
             Some(id) => id,
@@ -409,6 +415,7 @@ pub async fn pair_up(
         skipped: (0, 0),
         last: 0,
         note: String::new(),
+        outcome: Went::Same,
     })
 }
 

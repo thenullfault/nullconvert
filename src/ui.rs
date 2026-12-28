@@ -198,7 +198,7 @@ fn spinner_frame(state: &ProgressState, w: &mut dyn std::fmt::Write) {
 
 fn pause_note(_: &ProgressState, w: &mut dyn std::fmt::Write) {
     if let left @ 1.. = pause_left() {
-        let _ = w.write_str(&paint(&format!("  rate limit, back in {left}s"), AMBER));
+        let _ = w.write_str(&paint(&t!("  rate limit, back in {}s", left), AMBER));
     }
 }
 

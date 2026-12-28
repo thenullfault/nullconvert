@@ -109,10 +109,7 @@ pub async fn send(
                     .map_or(backoff, |s: u64| Duration::from_secs(s.saturating_add(1)));
                 let body = r.text().await.unwrap_or_default();
                 if last || wait > MAX_PAUSE || body.contains("QUOTA_EXCEEDED") {
-                    return Err(Stop::Halt(format!(
-                        "{service} wants a break of about {}. Progress is saved: run the same command again later to continue",
-                        human(wait)
-                    ))
+                    return Err(Stop::Halt(t!("{} wants a break of about {}. Progress is saved: run the same command again later to continue", service, human(wait)))
                     .into());
                 }
                 gate.pause(wait);
@@ -122,7 +119,7 @@ pub async fn send(
             Err(_) if repeatable && !last => sleep(backoff).await,
             // `without_url`: query strings can hold session tokens.
             Err(e) => {
-                return Err(e.without_url()).with_context(|| format!("could not reach {service}"));
+                return Err(e.without_url()).with_context(|| t!("could not reach {}", service));
             }
         }
     }
@@ -135,7 +132,7 @@ pub async fn json(service: &str, response: Response) -> Result<Value> {
     let bytes = match response.bytes().await {
         Ok(bytes) => bytes,
         Err(_) if !fine => return Ok(Value::Null),
-        Err(e) => return Err(e.without_url()).with_context(|| format!("{service}'s answer was cut off")),
+        Err(e) => return Err(e.without_url()).with_context(|| t!("{}'s answer was cut off", service)),
     };
     // Some changes are confirmed with an empty answer.
     if bytes.iter().all(u8::is_ascii_whitespace) {
@@ -144,14 +141,14 @@ pub async fn json(service: &str, response: Response) -> Result<Value> {
     match serde_json::from_slice(&bytes) {
         Ok(value) => Ok(value),
         Err(_) if !fine => Ok(Value::Null),
-        Err(_) => bail!("{service} sent an unreadable answer"),
+        Err(_) => bail!("{}", t!("{} sent an unreadable answer", service)),
     }
 }
 
 fn human(d: Duration) -> String {
     match d.as_secs() {
-        s @ 0..=90 => format!("{s} seconds"),
-        s @ 91..=5400 => format!("{} minutes", s.div_ceil(60)),
-        s => format!("{} hours", s.div_ceil(3600)),
+        s @ 0..=90 => t!("{} seconds", s),
+        s @ 91..=5400 => t!("{} minutes", s.div_ceil(60)),
+        s => t!("{} hours", s.div_ceil(3600)),
     }
 }

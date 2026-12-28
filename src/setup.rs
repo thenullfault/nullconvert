@@ -3,6 +3,7 @@
 use anyhow::{Context, Result, bail};
 use inquire::{Password, PasswordDisplayMode, Text, validator::Validation};
 
+use crate::lang::tr;
 use crate::apple::{self, Apple};
 use crate::deezer::Deezer;
 use crate::listenbrainz::{self, ListenBrainz};
@@ -17,7 +18,7 @@ use crate::ui::{self, Live, bold, brand, dim};
 use crate::youtube::{self, Youtube};
 
 pub async fn connect(service: Service, store: &Store) -> Result<Box<dyn Provider + '_>> {
-    let live = Live::spinner(&format!("Connecting to {}", brand(service)));
+    let live = Live::spinner(&t!("Connecting to {}", brand(service)));
     let saved = try_saved(service, store).await;
     drop(live);
     match saved {
@@ -27,7 +28,7 @@ pub async fn connect(service: Service, store: &Store) -> Result<Box<dyn Provider
         Err(e) => return Err(e),
     }
     if !ui::interactive() {
-        bail!("not signed in to {service}. Run `nullconvert login {}` first", service.slug());
+        bail!("{}", t!("not signed in to {}. Run `nullconvert login {}` first", service, service.slug()));
     }
     login(service, store).await
 }
@@ -89,7 +90,7 @@ pub async fn try_saved(service: Service, store: &Store) -> Result<Option<Box<dyn
         Service::File => None,
         Service::Spotify => match (saved.spotify_client_id, saved.spotify) {
             (_, Some(token)) if spotify::outdated(&token) => {
-                return Err(Stop::Auth("This version can do more, so Spotify has to ask for your permission once more".into()).into());
+                return Err(Stop::Auth(tr("This version can do more, so Spotify has to ask for your permission once more").into()).into());
             }
             (Some(id), Some(token)) => Some(Box::new(Spotify::connect(hosts(), id, token, store).await?)),
             _ => None,
@@ -125,7 +126,7 @@ pub async fn login(service: Service, store: &Store) -> Result<Box<dyn Provider +
         Service::Youtube => login_youtube(store).await,
         Service::Apple => login_apple(store).await,
         Service::Listenbrainz => login_listenbrainz(store).await,
-        Service::File => bail!("files need no login"),
+        Service::File => bail!("{}", t!("files need no login")),
     }
 }
 
@@ -139,15 +140,15 @@ fn steps(title: &str, steps: &[String]) {
 
 fn open_browser(url: &str) -> Live {
     let opened = open::that_detached(url).is_ok();
-    ui::note(if opened { "Your browser is opening. If it doesn't, go to:" } else { "Open this in your browser:" });
+    ui::note(if opened { tr("Your browser is opening. If it doesn't, go to:") } else { tr("Open this in your browser:") });
     println!("    {url}");
-    Live::spinner("Waiting for you to approve it in the browser")
+    Live::spinner(tr("Waiting for you to approve it in the browser"))
 }
 
 /// Ask for something short that is easy to check.
 fn ask(question: &str, hint: &'static str, fine: impl Fn(&str) -> bool + Clone) -> Result<String> {
     let check = move |v: &str| {
-        Ok(if fine(v.trim()) { Validation::Valid } else { Validation::Invalid(format!("That doesn't look right: {hint}").into()) })
+        Ok(if fine(v.trim()) { Validation::Valid } else { Validation::Invalid(t!("That doesn't look right: {}", hint).into()) })
     };
     Ok(Text::new(question).with_validator(check).prompt()?.trim().to_string())
 }
@@ -161,15 +162,15 @@ async fn login_tidal(store: &Store) -> Result<Box<dyn Provider + '_>> {
         Some(id) => id.trim().to_string(),
         None => {
             steps(
-                "Connect Tidal (once, about two minutes)",
+                tr("Connect Tidal (once, about two minutes)"),
                 &[
-                    format!("Open {}, log in and press {}", bold("https://developer.tidal.com/dashboard"), bold("Create app")),
-                    format!("In its settings, add the redirect URI {}", bold(REDIRECT)),
-                    format!("Enable the scopes for {}, {}, {} and {}", bold("user"), bold("collection"), bold("playlists"), bold("search")),
-                    format!("Save, and copy the {}", bold("Client ID")),
+                    t!("Open {}, log in and press {}", bold("https://developer.tidal.com/dashboard"), bold(tr("Create app"))),
+                    t!("In its settings, add the redirect URI {}", bold(REDIRECT)),
+                    t!("Enable the scopes for {}, {}, {} and {}", bold("user"), bold("collection"), bold("playlists"), bold("search")),
+                    t!("Save, and copy the {}", bold(tr("Client ID"))),
                 ],
             );
-            ask("Client ID:", "a Client ID is a short row of letters and digits", |id| (8..=64).contains(&id.len()) && plain(id))?
+            ask(tr("Client ID:"), tr("a Client ID is a short row of letters and digits"), |id| (8..=64).contains(&id.len()) && plain(id))?
         }
     };
     let token = {
@@ -186,16 +187,16 @@ async fn login_tidal(store: &Store) -> Result<Box<dyn Provider + '_>> {
 
 async fn login_youtube(store: &Store) -> Result<Box<dyn Provider + '_>> {
     steps(
-        "Connect YouTube Music (once)",
+        tr("Connect YouTube Music (once)"),
         &[
-            format!("Open {} and make sure you're logged in", bold("https://music.youtube.com")),
-            format!("Press {}, open {}, and type {} in its filter", bold("F12"), bold("Network"), bold("browse")),
-            format!("Click {} on the page, then click the first line that appears in the list", bold("Library")),
-            format!("Under {}, copy the whole value of {}", bold("Request Headers"), bold("cookie")),
+            t!("Open {} and make sure you're logged in", bold("https://music.youtube.com")),
+            t!("Press {}, open {}, and type {} in its filter", bold("F12"), bold(tr("Network")), bold("browse")),
+            t!("Click {} on the page, then click the first line that appears in the list", bold(tr("Library"))),
+            t!("Under {}, copy the whole value of {}", bold(tr("Request Headers")), bold("cookie")),
         ],
     );
-    ui::note("YouTube Music has no way in for apps, so this uses your own browser login");
-    ui::warn("That value gives access to your Google account: never share it. It's saved on this computer and only sent to music.youtube.com");
+    ui::note(tr("YouTube Music has no way in for apps, so this uses your own browser login"));
+    ui::warn(tr("That value gives access to your Google account: never share it. It's saved on this computer and only sent to music.youtube.com"));
     loop {
         let input = Password::new("cookie:")
             .without_confirmation()
@@ -203,12 +204,12 @@ async fn login_youtube(store: &Store) -> Result<Box<dyn Provider + '_>> {
             .with_validator(|v: &str| {
                 Ok(match youtube::read_cookie(v) {
                     Some(_) => Validation::Valid,
-                    None => Validation::Invalid("That doesn't look right: it's a very long line with SAPISID somewhere in it".into()),
+                    None => Validation::Invalid(tr("That doesn't look right: it's a very long line with SAPISID somewhere in it").into()),
                 })
             })
             .prompt()?;
         let cookie = youtube::read_cookie(&input).expect("validated");
-        let live = Live::spinner(&format!("Connecting to {}", brand(Service::Youtube)));
+        let live = Live::spinner(&t!("Connecting to {}", brand(Service::Youtube)));
         let result = open_youtube(&cookie).await;
         drop(live);
         match result {
@@ -216,7 +217,7 @@ async fn login_youtube(store: &Store) -> Result<Box<dyn Provider + '_>> {
                 store.edit_credentials(|c| c.youtube_cookie = Some(cookie))?;
                 return Ok(Box::new(provider));
             }
-            Err(e) if matches!(e.downcast_ref(), Some(Stop::Auth(_))) => ui::warn(&format!("{e}. Try copying it again")),
+            Err(e) if matches!(e.downcast_ref(), Some(Stop::Auth(_))) => ui::warn(&t!("{}. Try copying it again", e)),
             Err(e) => return Err(e),
         }
     }
@@ -224,26 +225,26 @@ async fn login_youtube(store: &Store) -> Result<Box<dyn Provider + '_>> {
 
 async fn login_listenbrainz(store: &Store) -> Result<Box<dyn Provider + '_>> {
     steps(
-        "Connect ListenBrainz (once)",
+        tr("Connect ListenBrainz (once)"),
         &[
-            format!("Log in at {}", bold("https://listenbrainz.org/settings/")),
-            format!("Copy your {}", bold("user token")),
+            t!("Log in at {}", bold("https://listenbrainz.org/settings/")),
+            t!("Copy your {}", bold(tr("user token"))),
         ],
     );
     loop {
-        let input = Password::new("User token:")
+        let input = Password::new(tr("User token:"))
             .without_confirmation()
             .with_display_mode(PasswordDisplayMode::Masked)
             .with_validator(|v: &str| {
                 Ok(if listenbrainz::is_id(v.trim()) {
                     Validation::Valid
                 } else {
-                    Validation::Invalid("That doesn't look right: it's 36 characters, with dashes".into())
+                    Validation::Invalid(tr("That doesn't look right: it's 36 characters, with dashes").into())
                 })
             })
             .prompt()?;
         let token = input.trim().to_string();
-        let live = Live::spinner(&format!("Connecting to {}", brand(Service::Listenbrainz)));
+        let live = Live::spinner(&t!("Connecting to {}", brand(Service::Listenbrainz)));
         let result = open_listenbrainz(&token).await;
         drop(live);
         match result {
@@ -251,7 +252,7 @@ async fn login_listenbrainz(store: &Store) -> Result<Box<dyn Provider + '_>> {
                 store.edit_credentials(|c| c.listenbrainz = Some(token))?;
                 return Ok(Box::new(provider));
             }
-            Err(e) if matches!(e.downcast_ref(), Some(Stop::Auth(_))) => ui::warn(&format!("{e}. Try copying it again")),
+            Err(e) if matches!(e.downcast_ref(), Some(Stop::Auth(_))) => ui::warn(&t!("{}. Try copying it again", e)),
             Err(e) => return Err(e),
         }
     }
@@ -259,20 +260,20 @@ async fn login_listenbrainz(store: &Store) -> Result<Box<dyn Provider + '_>> {
 
 async fn login_apple(store: &Store) -> Result<Box<dyn Provider + '_>> {
     steps(
-        "Connect Apple Music (once)",
+        tr("Connect Apple Music (once)"),
         &[
-            format!("This needs a membership of the {} (about $99 a year)", bold("Apple Developer Program")),
-            format!("At {}, make a {} and then a key for it", bold("https://developer.apple.com/account"), bold("Media ID")),
-            format!("Download the key: a file ending in {}", bold(".p8")),
+            t!("This needs a membership of the {} (about $99 a year)", bold(tr("Apple Developer Program"))),
+            t!("At {}, make a {} and then a key for it", bold("https://developer.apple.com/account"), bold(tr("Media ID"))),
+            t!("Download the key: a file ending in {}", bold(".p8")),
         ],
     );
-    ui::note("No membership? In the Music app, use File › Library › Export Playlist, and then: nullconvert import spotify playlist.txt");
+    ui::note(tr("No membership? In the Music app, use File › Library › Export Playlist, and then: nullconvert import spotify playlist.txt"));
     let id = |v: &str| v.len() == 10 && plain(v);
-    let team = ask("Team ID:", "it's 10 letters and digits, shown under Membership", id)?;
-    let key = ask("Key ID:", "it's 10 letters and digits, shown with the key", id)?;
-    let file = Text::new("Where is the .p8 file?").prompt()?;
+    let team = ask(tr("Team ID:"), tr("it's 10 letters and digits, shown under Membership"), id)?;
+    let key = ask(tr("Key ID:"), tr("it's 10 letters and digits, shown with the key"), id)?;
+    let file = Text::new(tr("Where is the .p8 file?")).prompt()?;
     let file = file.trim().trim_matches(['"', '\'']);
-    let pem = std::fs::read_to_string(file).with_context(|| format!("could not read {file}"))?;
+    let pem = std::fs::read_to_string(file).with_context(|| t!("could not read {}", file))?;
     let developer = apple::developer_token(&team, &key, &pem)?;
     let user = {
         let mut live = None;
@@ -289,21 +290,21 @@ async fn login_spotify(store: &Store) -> Result<Box<dyn Provider + '_>> {
         Some(id) => id,
         None => {
             steps(
-                "Connect Spotify (once, about two minutes)",
+                tr("Connect Spotify (once, about two minutes)"),
                 &[
-                    format!("Open {} and press {}", bold("https://developer.spotify.com/dashboard"), bold("Create app")),
-                    format!("Name it anything. Redirect URI: {}", bold(REDIRECT)),
-                    format!("Tick {}, save, and copy the {}", bold("Web API"), bold("Client ID")),
+                    t!("Open {} and press {}", bold("https://developer.spotify.com/dashboard"), bold(tr("Create app"))),
+                    t!("Name it anything. Redirect URI: {}", bold(REDIRECT)),
+                    t!("Tick {}, save, and copy the {}", bold(tr("Web API")), bold(tr("Client ID"))),
                 ],
             );
-            ui::note("Spotify only allows this if the account that makes the app has Premium");
-            Text::new("Client ID:")
+            ui::note(tr("Spotify only allows this if the account that makes the app has Premium"));
+            Text::new(tr("Client ID:"))
                 .with_validator(|id: &str| {
                     let id = id.trim();
                     Ok(if id.len() == 32 && id.bytes().all(|b| b.is_ascii_hexdigit()) {
                         Validation::Valid
                     } else {
-                        Validation::Invalid("That doesn't look right: a Client ID is 32 letters and digits".into())
+                        Validation::Invalid(tr("That doesn't look right: a Client ID is 32 letters and digits").into())
                     })
                 })
                 .prompt()?
@@ -333,15 +334,15 @@ fn read_arl(input: &str) -> Option<String> {
 
 async fn login_deezer(store: &Store) -> Result<Box<dyn Provider + '_>> {
     steps(
-        "Connect Deezer (once)",
+        tr("Connect Deezer (once)"),
         &[
-            format!("Log in at {}", bold("https://www.deezer.com")),
-            format!("Press {}, then open {} (Firefox: {})", bold("F12"), bold("Application › Cookies"), bold("Storage › Cookies")),
-            format!("Copy the value of the cookie called {}", bold("arl")),
+            t!("Log in at {}", bold("https://www.deezer.com")),
+            t!("Press {}, then open {} (Firefox: {})", bold("F12"), bold(tr("Application › Cookies")), bold(tr("Storage › Cookies"))),
+            t!("Copy the value of the cookie called {}", bold("arl")),
         ],
     );
-    ui::note("Deezer gives out no app keys, so this uses your own browser login");
-    ui::note("Treat that value like a password. It's saved on this computer and only sent to deezer.com");
+    ui::note(tr("Deezer gives out no app keys, so this uses your own browser login"));
+    ui::note(tr("Treat that value like a password. It's saved on this computer and only sent to deezer.com"));
     loop {
         let input = Password::new("arl:")
             .without_confirmation()
@@ -349,12 +350,12 @@ async fn login_deezer(store: &Store) -> Result<Box<dyn Provider + '_>> {
             .with_validator(|v: &str| {
                 Ok(match read_arl(v) {
                     Some(_) => Validation::Valid,
-                    None => Validation::Invalid("That doesn't look right: it's a long row of letters and digits".into()),
+                    None => Validation::Invalid(tr("That doesn't look right: it's a long row of letters and digits").into()),
                 })
             })
             .prompt()?;
         let arl = read_arl(&input).expect("validated");
-        let live = Live::spinner(&format!("Connecting to {}", brand(Service::Deezer)));
+        let live = Live::spinner(&t!("Connecting to {}", brand(Service::Deezer)));
         let result = open_deezer(&arl).await;
         drop(live);
         match result {
@@ -362,7 +363,7 @@ async fn login_deezer(store: &Store) -> Result<Box<dyn Provider + '_>> {
                 store.edit_credentials(|c| c.deezer_arl = Some(arl))?;
                 return Ok(Box::new(provider));
             }
-            Err(e) if matches!(e.downcast_ref(), Some(Stop::Auth(_))) => ui::warn(&format!("{e}. Try copying it again")),
+            Err(e) if matches!(e.downcast_ref(), Some(Stop::Auth(_))) => ui::warn(&t!("{}. Try copying it again", e)),
             Err(e) => return Err(e),
         }
     }

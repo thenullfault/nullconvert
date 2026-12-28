@@ -22,6 +22,10 @@ irm https://raw.githubusercontent.com/thenullfault/nullconvert/main/install.ps1 
 curl -fsSL https://raw.githubusercontent.com/thenullfault/nullconvert/main/install.sh | sh
 ```
 
+**With Homebrew** (macOS and Linux): `brew install thenullfault/tap/nullconvert`
+
+**With Scoop** (Windows): `scoop bucket add thenullfault https://github.com/thenullfault/scoop-bucket`, then `scoop install nullconvert`
+
 **With Rust**: `cargo install --git https://github.com/thenullfault/nullconvert`
 
 Later on, `nullconvert update` gets you the newest version.
@@ -120,6 +124,10 @@ nullconvert podcasts spotify                     # save the podcasts you follow 
 **Podcasts** are saved as an OPML file, which most podcast apps can open. Their addresses are looked up in Apple's public directory. Only Spotify lets apps see which ones you follow.
 
 **Covers** are copied to Spotify. The other services have no known way to set them.
+
+**Languages**: nullconvert speaks English, Dutch, German, French and Spanish, and follows your system. Set `NULLCONVERT_LANG=en` (or `nl`,
+`de`, `fr`, `es`) to choose yourself. Technical errors and `--help` are in English. Corrections and new languages are welcome: it's all in
+[`src/lang.txt`](src/lang.txt).
 
 For scripts, `NULLCONVERT_DEEZER_ARL` replaces the saved Deezer login and `NULLCONVERT_HOME` changes where data is kept.
 

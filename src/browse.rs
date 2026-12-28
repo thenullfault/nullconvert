@@ -20,6 +20,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Clear, List, ListItem, ListState, Padding, Paragraph, Row, Table, TableState};
 use ratatui::{DefaultTerminal, Frame};
 
+use crate::lang::{find, tr};
 use crate::history::count;
 use crate::model::{Playlist, Service, Track};
 use crate::net::Stop;
@@ -389,12 +390,12 @@ impl<'s> Browser<'s> {
 
         let shelf = self.shelves.entry(Service::ALL[self.current]).or_default();
         let message = if shelf.signed_out {
-            let why = shelf.problem.clone().unwrap_or(format!("You're not signed in to {} yet.", Service::ALL[self.current]));
-            Some(format!("{why}\n\nPress enter to sign in."))
+            let why = shelf.problem.clone().unwrap_or(t!("You're not signed in to {} yet.", Service::ALL[self.current]));
+            Some(t!("{}\n\nPress enter to sign in.", why))
         } else if let Some(problem) = &shelf.problem {
-            Some(format!("{problem}\n\nPress r to try again."))
+            Some(t!("{}\n\nPress r to try again.", problem))
         } else if shelf.playlists.is_none() {
-            Some("Loading your playlists…".into())
+            Some(tr("Loading your playlists…").into())
         } else {
             None
         };
@@ -409,20 +410,20 @@ impl<'s> Browser<'s> {
 
         let picked = self.shelf().picked.len();
         let first = if self.searching {
-            Line::from(vec![" search: ".into(), Span::from(self.search.clone()).bold(), "▏".fg(accent)])
+            Line::from(vec![tr(" search: ").into(), Span::from(self.search.clone()).bold(), "▏".fg(accent)])
         } else {
             keys(&[("↑↓", "move"), ("space", "pick"), ("a", "all"), ("/", "search"), ("→", "songs"), ("tab", "service"), ("r", "reload"), ("q", "quit")])
         };
         let mut second = keys(&[("c", "convert"), ("e", "export"), ("d", "duplicates"), ("g", "gone songs"), ("s", "sort"), ("p", "split"), ("m", "merge")]);
         if picked > 0 {
-            second.push_span(Span::from(format!("  {picked} picked")).fg(accent).bold());
+            second.push_span(Span::from(t!("  {} picked", picked)).fg(accent).bold());
         }
         frame.render_widget(Paragraph::new(vec![first, second]), bottom);
         self.draw_targets(frame);
     }
 
     fn draw_playlists(&mut self, frame: &mut Frame, area: Rect, accent: Color) {
-        let title = if self.search.is_empty() { "Playlists".to_string() } else { format!("Playlists with \"{}\"", self.search) };
+        let title = if self.search.is_empty() { tr("Playlists").to_string() } else { t!("Playlists with \"{}\"", self.search) };
         let picked = self.shelf().picked.clone();
         let rows: Vec<ListItem> = self
             .visible()
@@ -434,7 +435,7 @@ impl<'s> Browser<'s> {
                     line.push(format!("  {}", p.count).dark_gray());
                 }
                 if !p.owned && !p.liked {
-                    line.push("  followed".dark_gray());
+                    line.push(tr("  followed").dark_gray());
                 }
                 ListItem::new(Line::from(line))
             })
@@ -453,14 +454,14 @@ impl<'s> Browser<'s> {
         let tracks = match shelf.tracks.get(&playlist.id) {
             Some(Ok(tracks)) => tracks,
             other => {
-                let text = other.and_then(|r| r.as_ref().err()).map_or("Loading…", String::as_str);
+                let text = other.and_then(|r| r.as_ref().err()).map_or(tr("Loading…"), String::as_str);
                 let text = Paragraph::new(text).wrap(ratatui::widgets::Wrap { trim: true });
                 frame.render_widget(text.block(panel(playlist.name, accent, in_tracks)), area);
                 return;
             }
         };
         let minutes = tracks.iter().map(|t| t.duration_ms).sum::<u64>() / 60_000;
-        let time = if minutes >= 60 { format!("{} h {} min", minutes / 60, minutes % 60) } else { format!("{minutes} min") };
+        let time = if minutes >= 60 { t!("{} h {} min", minutes / 60, minutes % 60) } else { t!("{} min", minutes) };
         let title = format!("{} · {} · {time}", playlist.name, count(tracks.len(), "song"));
         // Only what fits on screen is turned into text.
         let height = area.height.saturating_sub(2) as usize;
@@ -480,7 +481,9 @@ impl<'s> Browser<'s> {
     fn draw_targets(&self, frame: &mut Frame) {
         let Some((at, chosen)) = &self.targets else { return };
         let others = self.others();
-        let [area] = Layout::horizontal([Constraint::Length(44)]).flex(ratatui::layout::Flex::Center).areas(frame.area());
+        let help = keys(&[("space", "several"), ("enter", "start"), ("esc", "back")]);
+        let width = (help.width() as u16 + 2).max(44);
+        let [area] = Layout::horizontal([Constraint::Length(width)]).flex(ratatui::layout::Flex::Center).areas(frame.area());
         let [area] = Layout::vertical([Constraint::Length(others.len() as u16 + 4)]).flex(ratatui::layout::Flex::Center).areas(area);
         let mut lines: Vec<Line> = others
             .iter()
@@ -492,9 +495,9 @@ impl<'s> Browser<'s> {
             })
             .collect();
         lines.push(Line::default());
-        lines.push(keys(&[("space", "several"), ("enter", "start"), ("esc", "back")]));
+        lines.push(help);
         frame.render_widget(Clear, area);
-        frame.render_widget(Paragraph::new(lines).block(panel("Convert to".into(), Color::White, true)), area);
+        frame.render_widget(Paragraph::new(lines).block(panel(tr("Convert to").into(), Color::White, true)), area);
     }
 }
 
@@ -543,8 +546,8 @@ fn marker(accent: Color, active: bool) -> Style {
 fn keys(keys: &[(&str, &str)]) -> Line<'static> {
     let mut line = vec![Span::from(" ")];
     for (key, what) in keys {
-        line.push(Span::from(key.to_string()).bold());
-        line.push(format!(" {what}   ").dark_gray());
+        line.push(Span::from(find(key).unwrap_or(key).to_string()).bold());
+        line.push(format!(" {}   ", find(what).unwrap_or(what)).dark_gray());
     }
     Line::from(line)
 }

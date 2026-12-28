@@ -9,6 +9,7 @@ use std::time::Instant;
 use anyhow::{Context, Result};
 use inquire::{Confirm, Select};
 
+use crate::lang::tr;
 use crate::convert::{self, Outcome, Pick, Target, Written};
 use crate::files::csv_bytes;
 use crate::model::{Kind, Playlist, Service, Track};
@@ -28,7 +29,7 @@ pub struct Job<'a> {
 impl Job<'_> {
     pub async fn convert(&self, playlist: &Playlist, report: &mut Report) -> Result<()> {
         let (from, to) = (self.from.service(), self.target.to.service());
-        let live = Live::spinner(&format!("Reading {}", bold(&playlist.name)));
+        let live = Live::spinner(&t!("Reading {}", bold(&playlist.name)));
         let read = self.from.tracks(playlist).await?;
         drop(live);
         let tracks = read.tracks;
@@ -56,17 +57,17 @@ impl Job<'_> {
         let mut refused = Vec::new();
         let mut targets = Vec::new();
         if self.dry_run {
-            parts.push(format!("{matched} of {} found", tracks.len()));
+            parts.push(t!("{} of {} found", matched, tracks.len()));
         } else {
             let live = Live::bar(&bold(&playlist.name), matched, from, to, tally);
             let written = self
                 .target
-                .write(playlist, self.from, picks, |n| live.step(n, &format!("Saving to {to}")))
+                .write(playlist, self.from, picks, |n| live.step(n, &t!("Saving to {}", to)))
                 .await?;
             drop(live);
             parts = describe(&written);
             if written.cover {
-                parts.push("cover".into());
+                parts.push(tr("cover").into());
             }
             report.added += written.added;
             refused = written.refused;
@@ -76,9 +77,9 @@ impl Job<'_> {
         let (mut lost, mut skipped) = (0, 0);
         for (track, outcome) in tracks.into_iter().zip(&found) {
             let why = match outcome {
-                Outcome::Unsure(_) => "only similar tracks found",
-                Outcome::Missing => "not found",
-                Outcome::Exact(id) | Outcome::Close(id) if refused.contains(id) => "refused",
+                Outcome::Unsure(_) => tr("only similar tracks found"),
+                Outcome::Missing => tr("not found"),
+                Outcome::Exact(id) | Outcome::Close(id) if refused.contains(id) => tr("refused"),
                 Outcome::Skip => {
                     skipped += 1;
                     continue;
@@ -89,13 +90,13 @@ impl Job<'_> {
             report.missing.push(Missing { on: to, playlist: playlist.name.clone(), track, why });
         }
         if lost > 0 {
-            parts.push(paint(&format!("{lost} left out"), (255, 190, 92)));
+            parts.push(paint(&t!("{} left out", lost), (255, 190, 92)));
         }
         if skipped > 0 {
-            parts.push(format!("{skipped} left out by you"));
+            parts.push(t!("{} left out by you", skipped));
         }
         if read.skipped > 0 {
-            parts.push(format!("{} not music", read.skipped));
+            parts.push(t!("{} not music", read.skipped));
         }
         ui::done(&format!("{}  {}", bold(&playlist.name), parts.join(&dim(" · "))));
         for id in targets {
@@ -108,7 +109,7 @@ impl Job<'_> {
     pub async fn convert_library(&self, kind: Kind, report: &mut Report) -> Result<()> {
         let (from, to) = (self.from.service(), self.target.to.service());
         let title = library_name(kind);
-        let live = Live::spinner(&format!("Reading {}", bold(title)));
+        let live = Live::spinner(&t!("Reading {}", bold(title)));
         let items = self.from.library(kind).await?;
         drop(live);
 
@@ -125,10 +126,10 @@ impl Job<'_> {
         let ids: Vec<String> = found.iter().flatten().cloned().collect();
         let mut refused = Vec::new();
         let mut parts = if self.dry_run {
-            vec![format!("{} of {} found", ids.len(), items.len())]
+            vec![t!("{} of {} found", ids.len(), items.len())]
         } else {
             let live = Live::bar(&bold(title), ids.len(), from, to, tally);
-            let written = self.target.write_items(kind, ids, |n| live.step(n, &format!("Saving to {to}"))).await?;
+            let written = self.target.write_items(kind, ids, |n| live.step(n, &t!("Saving to {}", to))).await?;
             drop(live);
             report.added += written.added;
             let parts = describe(&written);
@@ -138,8 +139,8 @@ impl Job<'_> {
         let mut lost = 0;
         for (item, found) in items.into_iter().zip(&found) {
             let why = match found {
-                None => "not found",
-                Some(id) if refused.contains(id) => "refused",
+                None => tr("not found"),
+                Some(id) if refused.contains(id) => tr("refused"),
                 Some(_) => continue,
             };
             lost += 1;
@@ -147,7 +148,7 @@ impl Job<'_> {
             report.missing.push(Missing { on: to, playlist: title.into(), track, why });
         }
         if lost > 0 {
-            parts.push(paint(&format!("{lost} left out"), (255, 190, 92)));
+            parts.push(paint(&t!("{} left out", lost), (255, 190, 92)));
         }
         ui::done(&format!("{}  {}", bold(title), parts.join(&dim(" · "))));
         Ok(())
@@ -159,8 +160,8 @@ impl Job<'_> {
         if unsure == 0 {
             return Ok(());
         }
-        let question = format!("{}: {unsure} uncertain. Have a look?", playlist.name);
-        let help = "They might be live versions or covers. Say no to leave them out";
+        let question = t!("{}: {} uncertain. Have a look?", playlist.name, unsure);
+        let help = tr("They might be live versions or covers. Say no to leave them out");
         if !Confirm::new(&question).with_default(true).with_help_message(help).prompt()? {
             return Ok(());
         }
@@ -168,9 +169,9 @@ impl Job<'_> {
             let Outcome::Unsure(candidates) = outcome else { continue };
             let mut options: Vec<Choice> = candidates.iter().cloned().map(|t| Choice(Some(t))).collect();
             options.push(Choice(None));
-            let question = format!("{} ({}) is", track.label(), track.length());
+            let question = t!("{} ({}) is", track.label(), track.length());
             let Some(Choice(Some(pick))) = Select::new(&question, options)
-                .with_help_message("enter to choose, esc to leave it out")
+                .with_help_message(tr("enter to choose, esc to leave it out"))
                 .prompt_skippable()?
             else {
                 continue;
@@ -185,15 +186,15 @@ impl Job<'_> {
 
 pub fn library_name(kind: Kind) -> &'static str {
     match kind {
-        Kind::Album => "Saved albums",
-        Kind::Artist => "Followed artists",
+        Kind::Album => tr("Saved albums"),
+        Kind::Artist => tr("Followed artists"),
     }
 }
 
 /// "3 added", "2 already there", ...
 fn describe(written: &Written) -> Vec<String> {
-    let mut parts = vec![format!("{} added", written.added)];
-    for (n, what) in [(written.present, "already there"), (written.repeated, "repeated")] {
+    let mut parts = vec![t!("{} added", written.added)];
+    for (n, what) in [(written.present, tr("already there")), (written.repeated, tr("repeated"))] {
         if n > 0 {
             parts.push(format!("{n} {what}"));
         }
@@ -207,7 +208,7 @@ impl fmt::Display for Choice {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match &self.0 {
             Some(track) => write!(f, "{} ({})", track.label(), track.length()),
-            None => f.write_str("None of these"),
+            None => f.write_str(tr("None of these")),
         }
     }
 }
@@ -242,27 +243,27 @@ impl Report {
     pub fn print(&self, store: &Store, started: Instant, dry_run: bool) -> Result<()> {
         const SHOWN: usize = 8;
         if !self.missing.is_empty() {
-            println!("\n  {}", bold("Left out"));
+            println!("\n  {}", bold(tr("Left out")));
             let several = self.missing.iter().any(|m| m.on != self.missing[0].on);
             for m in self.missing.iter().take(SHOWN) {
-                let on = if several { format!("{} on {}", m.why, m.on) } else { m.why.into() };
+                let on = if several { t!("{} on {}", m.why, m.on) } else { m.why.into() };
                 println!("   {} {} {}", paint("○", (255, 190, 92)), m.track.label(), dim(&on));
             }
             if self.missing.len() > SHOWN {
-                println!("   {}", dim(&format!("and {} more", self.missing.len() - SHOWN)));
+                println!("   {}", dim(&t!("and {} more", self.missing.len() - SHOWN)));
             }
-            println!("   {}", dim(&format!("Full list: {}", self.save(store)?.display())));
+            println!("   {}", dim(&t!("Full list: {}", self.save(store)?.display())));
         }
         let seconds = started.elapsed().as_secs();
         println!();
         if dry_run {
-            ui::note("Dry run: nothing was changed");
+            ui::note(tr("Dry run: nothing was changed"));
         } else if self.failed == 0 {
             let what = match self.added {
-                0 => "Nothing new to add".to_string(),
-                n => format!("{n} added"),
+                0 => tr("Nothing new to add").to_string(),
+                n => t!("{} added", n),
             };
-            ui::done(&format!("{} {}", bold(&what), dim(&format!("in {}m {:02}s", seconds / 60, seconds % 60))));
+            ui::done(&format!("{} {}", bold(&what), dim(&t!("in {}m {}s", seconds / 60, format!("{:02}", seconds % 60)))));
         }
         Ok(())
     }
@@ -283,7 +284,7 @@ impl Report {
         let csv = csv_bytes(&["playlist", "title", "artist", "isrc", "reason", "service"], rows)?;
         std::fs::create_dir_all(&dir)
             .and_then(|()| std::fs::write(&path, csv))
-            .with_context(|| format!("could not save {}", path.display()))?;
+            .with_context(|| t!("could not save {}", path.display()))?;
         Ok(path)
     }
 }

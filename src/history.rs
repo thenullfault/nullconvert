@@ -12,6 +12,7 @@ use std::sync::Mutex;
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 
+use crate::lang::{fill, find, tr};
 use crate::model::{Kind, Playlist, Service};
 use crate::provider::Provider;
 
@@ -63,7 +64,7 @@ impl History {
             let (started, file) = &mut *guard;
             if file.is_none() {
                 private_dir(&self.dir)?;
-                let path = self.dir.join(format!("{started}.jsonl"));
+                let path = self.dir.join(format!("{}.jsonl", started));
                 let mut options = fs::OpenOptions::new();
                 options.append(true).create(true);
                 #[cfg(unix)]
@@ -75,7 +76,7 @@ impl History {
             file.as_mut().expect("opened above").write_all(&line)?;
             Ok(())
         };
-        write().context("could not write the history needed for undo")
+        write().context(tr("could not write the history needed for undo"))
     }
 }
 
@@ -158,24 +159,24 @@ impl Run {
             }
         }
         [
-            (made, "playlist", "made"),
-            (added, "track", "added"),
-            (removed, "track", "removed"),
-            (liked, "song", "liked"),
-            (unliked, "song", "unliked"),
-            (albums, "album", "saved"),
-            (artists, "artist", "followed"),
+            (made, tr("1 playlist made"), tr("{} playlists made")),
+            (added, tr("1 track added"), tr("{} tracks added")),
+            (removed, tr("1 track removed"), tr("{} tracks removed")),
+            (liked, tr("1 song liked"), tr("{} songs liked")),
+            (unliked, tr("1 song unliked"), tr("{} songs unliked")),
+            (albums, tr("1 album saved"), tr("{} albums saved")),
+            (artists, tr("1 artist followed"), tr("{} artists followed")),
         ]
         .iter()
         .filter(|(n, ..)| *n > 0)
-        .map(|(n, what, how)| format!("{} {how}", count(*n, what)))
+        .map(|(n, one, many)| if *n == 1 { one.to_string() } else { fill(many, &[&n]) })
         .collect::<Vec<_>>()
         .join(", ")
     }
 
     /// Mark as undone, so it isn't offered again.
     pub fn close(&self) -> Result<()> {
-        fs::rename(&self.path, self.path.with_extension("undone")).context("could not update the history")
+        fs::rename(&self.path, self.path.with_extension("undone")).context(tr("could not update the history"))
     }
 
     /// Take back what this run did on one service. Returns remarks for the user.
@@ -208,7 +209,7 @@ impl Run {
                 on.delete(playlist).await?;
                 deleted.insert(playlist);
             } else {
-                remarks.push(format!("Kept {name}: it has songs that nullconvert didn't add"));
+                remarks.push(t!("Kept {}: it has songs that nullconvert didn't add", name));
             }
         }
 
@@ -220,7 +221,7 @@ impl Run {
                         continue;
                     }
                     if !still.contains(playlist) {
-                        remarks.push(format!("{name} no longer exists"));
+                        remarks.push(t!("{} no longer exists", name));
                         continue;
                     }
                     // Only what's still there, so undoing can be repeated after an error.
@@ -232,7 +233,7 @@ impl Run {
                 }
                 Change::Removed { playlist, name, ids } => {
                     if !still.contains(playlist) {
-                        remarks.push(format!("{name} no longer exists"));
+                        remarks.push(t!("{} no longer exists", name));
                         continue;
                     }
                     let there = ids_in(on, playlist).await?;
@@ -240,7 +241,7 @@ impl Run {
                     for batch in ids.chunks(on.batch(false)) {
                         on.add(playlist, batch).await?;
                     }
-                    remarks.push(format!("Put {} back at the end of {name}", count(ids.len(), "song")));
+                    remarks.push(t!("Put {} back at the end of {}", count(ids.len(), "song"), name));
                 }
                 Change::Liked { ids } => {
                     for batch in ids.chunks(on.batch(true)) {
@@ -270,5 +271,9 @@ async fn ids_in(on: &dyn Provider, playlist: &str) -> Result<HashSet<String>> {
 
 /// "1 song", "2 songs".
 pub fn count(n: usize, what: &str) -> String {
-    format!("{n} {what}{}", if n == 1 { "" } else { "s" })
+    if n == 1 {
+        return find(&format!("1 {what}")).map_or_else(|| format!("1 {what}"), String::from);
+    }
+    let many = format!("{{}} {what}s");
+    fill(find(&many).unwrap_or(&many), &[&n])
 }

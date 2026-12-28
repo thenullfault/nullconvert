@@ -5,6 +5,7 @@ use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -13,7 +14,7 @@ use crate::history::{History, private_dir};
 use crate::model::Service;
 use crate::net::unix;
 use crate::sync::Pair;
-use crate::vault::Vault;
+use crate::vault::{Safe, Vault};
 
 #[derive(Default, Clone, Serialize, Deserialize)]
 #[serde(default)]
@@ -133,7 +134,7 @@ impl Store {
                 Ok(bytes) => {
                     let opened = self.vault.lock().unwrap().open(&bytes)?;
                     if opened.text.is_none() {
-                        crate::ui::warn("Your saved logins can't be read any more, so you have to sign in again");
+                        crate::ui::warn(crate::lang::tr("Your saved logins can't be read any more, so you have to sign in again"));
                     }
                     let read = opened.text.and_then(|t| serde_json::from_slice(&t).ok()).unwrap_or_default();
                     if !opened.sealed {
@@ -151,8 +152,18 @@ impl Store {
 
     fn save_credentials(&self, credentials: &Credentials) -> Result<()> {
         let plain = serde_json::to_vec(credentials)?;
-        let sealed = self.vault.lock().unwrap().seal(&plain)?;
-        write(&self.dir.join("credentials.json"), sealed.as_deref().unwrap_or(&plain))
+        let path = self.dir.join("credentials.json");
+        match self.vault.lock().unwrap().seal(&plain)? {
+            Safe::Yes(sealed) => write(&path, &sealed),
+            Safe::ByChoice => write(&path, &plain),
+            Safe::No(why) => {
+                static SAID: AtomicBool = AtomicBool::new(false);
+                if !SAID.swap(true, Ordering::Relaxed) {
+                    crate::ui::warn(&t!("Your logins are saved without encryption, because {}", why));
+                }
+                write(&path, &plain)
+            }
+        }
     }
 
     pub fn edit_credentials(&self, edit: impl FnOnce(&mut Credentials)) -> Result<()> {

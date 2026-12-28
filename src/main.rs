@@ -1,3 +1,5 @@
+#[macro_use]
+mod lang;
 mod apple;
 mod browse;
 mod convert;
@@ -41,12 +43,13 @@ use convert::Target;
 use files::{Backup, Files, Format};
 use fix::Fix;
 use history::count;
+use lang::tr;
 use job::{Job, Report, library_name};
 use model::{Kind, Playlist, Service};
 use net::Stop;
 use provider::Provider;
 use store::Store;
-use sync::{Pair, Sync, pair_up};
+use sync::{Pair, Sync, Went, pair_up};
 use tools::{By, Split, Tools};
 use ui::{Live, bold, brand, dim};
 
@@ -83,12 +86,12 @@ impl Targets {
         let mut found = Vec::new();
         for name in text.split(',').map(str::trim).filter(|n| !n.is_empty()) {
             let service = <Service as clap::ValueEnum>::from_str(name, true)
-                .map_err(|_| format!("choose from {}", Service::ALL.map(Service::slug).join(", ")))?;
+                .map_err(|_| t!("choose from {}", Service::ALL.map(Service::slug).join(", ")))?;
             if !found.contains(&service) {
                 found.push(service);
             }
         }
-        if found.is_empty() { Err("name at least one service".into()) } else { Ok(Targets(found)) }
+        if found.is_empty() { Err(tr("name at least one service").into()) } else { Ok(Targets(found)) }
     }
 }
 
@@ -376,6 +379,7 @@ async fn main() -> ExitCode {
         clap_complete::generate(shell, &mut Cli::command(), "nullconvert", &mut std::io::stdout());
         return ExitCode::SUCCESS;
     }
+    lang::init();
     ui::init(cli.no_animation);
     update::tidy();
     let store = match Store::open() {
@@ -397,7 +401,7 @@ async fn main() -> ExitCode {
         Err(e) => match e.downcast_ref() {
             Some(InquireError::OperationInterrupted | InquireError::OperationCanceled) => {
                 println!();
-                ui::note("Stopped. Matches found so far are kept for next time");
+                ui::note(tr("Stopped. Matches found so far are kept for next time"));
                 ExitCode::from(130)
             }
             _ => {
@@ -419,15 +423,15 @@ async fn run(cli: Cli, store: &Store) -> Result<bool> {
     );
     let lock = store.lock()?;
     if lock.is_none() && !reading {
-        bail!("nullconvert is already running. Try again when it's done");
+        bail!("{}", t!("nullconvert is already running. Try again when it's done"));
     }
     match cli.command {
         Some(Command::Login { service }) => {
             if !ui::interactive() {
-                bail!("signing in needs a terminal");
+                bail!("{}", t!("signing in needs a terminal"));
             }
             let provider = setup::login(service, store).await?;
-            ui::done(&format!("Signed in to {} as {}", brand(service), bold(provider.account())));
+            ui::done(&t!("Signed in to {} as {}", brand(service), bold(provider.account())));
             return Ok(true);
         }
         Some(Command::Logout { service }) => {
@@ -440,7 +444,7 @@ async fn run(cli: Cli, store: &Store) -> Result<bool> {
                 Service::Listenbrainz => c.listenbrainz = None,
                 Service::File => {}
             })?;
-            ui::done(&format!("Forgot your {} login", brand(service)));
+            ui::done(&t!("Forgot your {} login", brand(service)));
             return Ok(true);
         }
         Some(Command::Export { from, playlists, all, liked, format, output }) => {
@@ -458,7 +462,7 @@ async fn run(cli: Cli, store: &Store) -> Result<bool> {
         Some(Command::Restore { file, to, mut selection, options }) => {
             let (source, service, made) = Files::restore(&file)?;
             ui::logo(service.color(), to.color());
-            ui::note(&format!("A backup of {service}, made {}", ago(made).to_lowercase()));
+            ui::note(&t!("A backup of {}, made {}", service, lower(&ago(made))));
             let target = connect(to, store).await?;
             if selection.is_empty() {
                 selection.everything = true;
@@ -467,7 +471,7 @@ async fn run(cli: Cli, store: &Store) -> Result<bool> {
         }
         Some(Command::Fix { from, to, playlist, liked, song, with }) => {
             if from == to {
-                bail!("{from} to {to} is the same place");
+                bail!("{}", t!("{} to {} is the same place", from, to));
             }
             let source = connect(from, store).await?;
             let target = connect(to, store).await?;
@@ -481,12 +485,12 @@ async fn run(cli: Cli, store: &Store) -> Result<bool> {
                 None if ui::interactive() => {
                     let mut rows = vec![Thing::Playlist(Playlist::liked())];
                     rows.extend(mine.into_iter().map(Thing::Playlist));
-                    match Select::new("Which playlist is it in?", rows).with_page_size(12).prompt()? {
+                    match Select::new(tr("Which playlist is it in?"), rows).with_page_size(12).prompt()? {
                         Thing::Playlist(playlist) => playlist,
                         Thing::Library(_) => unreachable!("only playlists listed"),
                     }
                 }
-                None => bail!("say which playlist it's in"),
+                None => bail!("{}", t!("say which playlist it's in")),
             };
             let fix = Fix { from: source.as_ref(), to: target.as_ref(), store };
             fix.run(&playlist, song.as_deref(), with.as_deref()).await?;
@@ -513,7 +517,7 @@ async fn run(cli: Cli, store: &Store) -> Result<bool> {
                 println!("  {} {}  {}", dim(&ago(run.started)), on.join(", "), run.summary());
             }
             if runs.is_empty() {
-                ui::note("Nothing yet");
+                ui::note(tr("Nothing yet"));
             }
             return Ok(true);
         }
@@ -527,19 +531,19 @@ async fn run(cli: Cli, store: &Store) -> Result<bool> {
     );
     let from = match cli.from {
         Some(service) => service,
-        None if ui::interactive() => Select::new("Where is your music now?", Service::ALL.to_vec()).prompt()?,
-        None => bail!("say where to convert from and to, like `nullconvert spotify deezer`"),
+        None if ui::interactive() => Select::new(tr("Where is your music now?"), Service::ALL.to_vec()).prompt()?,
+        None => bail!("{}", t!("say where to convert from and to, like `nullconvert spotify deezer`")),
     };
     let to = match to {
         Some(to) => to,
         None if ui::interactive() => {
             let rest: Vec<Service> = Service::ALL.into_iter().filter(|s| *s != from).collect();
-            vec![Select::new("Where should it go?", rest).prompt()?]
+            vec![Select::new(tr("Where should it go?"), rest).prompt()?]
         }
-        None => bail!("say where to convert to as well, like `nullconvert {} deezer`", from.slug()),
+        None => bail!("{}", t!("say where to convert to as well, like `nullconvert {} deezer`", from.slug())),
     };
     if to.contains(&from) {
-        bail!("{from} to {from} is the same place");
+        bail!("{}", t!("{} to {} is the same place", from, from));
     }
     let source = connect(from, store).await?;
     let mut targets = Vec::new();
@@ -552,7 +556,7 @@ async fn run(cli: Cli, store: &Store) -> Result<bool> {
 
 async fn connect(service: Service, store: &Store) -> Result<Box<dyn Provider + '_>> {
     let provider = setup::connect(service, store).await?;
-    ui::done(&format!("{} as {}", brand(service), bold(provider.account())));
+    ui::done(&t!("{} as {}", brand(service), bold(provider.account())));
     Ok(provider)
 }
 
@@ -563,7 +567,7 @@ async fn transfer(
     options: &Options,
     store: &Store,
 ) -> Result<bool> {
-    let live = Live::spinner("Looking through your playlists");
+    let live = Live::spinner(tr("Looking through your playlists"));
     let mine = from.playlists().await?;
     drop(live);
     let kinds: Vec<Kind> =
@@ -598,14 +602,14 @@ async fn transfer_all(
     }
     report.print(store, started, options.dry_run)?;
     if report.added > 0 {
-        ui::note("Changed your mind? nullconvert undo");
+        ui::note(tr("Changed your mind? nullconvert undo"));
     }
     Ok(report.failed == 0)
 }
 
 fn warn_exposed(to: &dyn Provider) {
     if to.exposes() {
-        ui::warn(&format!("{} has no private playlists: anyone with the link to a new one can open it", to.service()));
+        ui::warn(&t!("{} has no private playlists: anyone with the link to a new one can open it", to.service()));
     }
 }
 
@@ -617,7 +621,7 @@ async fn transfer_to(
     store: &Store,
     report: &mut Report,
 ) -> Result<()> {
-    let live = Live::spinner(&format!("Looking at {}", to.service()));
+    let live = Live::spinner(&t!("Looking at {}", to.service()));
     let existing: HashMap<_, _> = to.playlists().await?.into_iter().map(|p| (p.id.clone(), p)).collect();
     drop(live);
     if !options.dry_run && !options.public {
@@ -634,7 +638,7 @@ async fn transfer_to(
             Thing::Playlist(playlist) => job.convert(playlist, report).await,
             Thing::Library(kind) if to.has(*kind) => job.convert_library(*kind, report).await,
             Thing::Library(kind) => {
-                ui::warn(&format!("{}: not possible on {}", library_name(*kind), to.service()));
+                ui::warn(&t!("{}: not possible on {}", library_name(*kind), to.service()));
                 Ok(())
             }
         };
@@ -647,7 +651,7 @@ async fn transfer_to(
                 if e.is::<Stop>() {
                     let left = chosen.len() - i - 1;
                     if left > 0 {
-                        ui::warn(&format!("{left} more not started"));
+                        ui::warn(&t!("{} more not started", left));
                     }
                     break;
                 }
@@ -668,18 +672,18 @@ async fn export(from: Service, selection: &Selection, format: Format, output: &s
 async fn podcasts(from: Service, output: &std::path::Path, store: &Store) -> Result<bool> {
     let source = connect(from, store).await?;
     if output.exists() {
-        bail!("{} exists already", output.display());
+        bail!("{}", t!("{} exists already", output.display()));
     }
     let shows = source.shows().await?;
     if shows.is_empty() {
-        ui::note("You don't follow any podcasts there");
+        ui::note(tr("You don't follow any podcasts there"));
         return Ok(true);
     }
     let directory = podcasts::Directory::new(&setup::override_host("NULLCONVERT_TEST_ITUNES", podcasts::DIRECTORY.into()))?;
     let (mut found, mut lost) = (Vec::new(), Vec::new());
     let total = shows.len();
     for (i, show) in shows.into_iter().enumerate() {
-        let live = Live::spinner(&format!("Looking up {} {}", bold(&show.name), dim(&format!("{}/{total}", i + 1))));
+        let live = Live::spinner(&t!("Looking up {} {}", bold(&show.name), dim(&format!("{}/{total}", i + 1))));
         let feed = directory.feed(&show).await?;
         drop(live);
         match feed {
@@ -691,15 +695,15 @@ async fn podcasts(from: Service, output: &std::path::Path, store: &Store) -> Res
         }
     }
     for show in &lost {
-        ui::warn(&format!("{}  {}", show.name, dim("not in the public directory; it may only exist there")));
+        ui::warn(&format!("{}  {}", show.name, dim(tr("not in the public directory; it may only exist there"))));
     }
     if found.is_empty() {
-        bail!("none of your podcasts could be found elsewhere");
+        bail!("{}", t!("none of your podcasts could be found elsewhere"));
     }
     podcasts::write(output, &found)?;
     println!();
-    ui::done(&format!("{} saved in {}", count(found.len(), "podcast"), bold(&output.display().to_string())));
-    ui::note("Open that file in another podcast app to follow them there");
+    ui::done(&t!("{} saved in {}", count(found.len(), "podcast"), bold(&output.display().to_string())));
+    ui::note(tr("Open that file in another podcast app to follow them there"));
     Ok(true)
 }
 
@@ -708,7 +712,7 @@ async fn backup(from: Service, output: Option<PathBuf>, store: &Store) -> Result
     let source = connect(from, store).await?;
     let path = output.unwrap_or_else(|| format!("{}-backup-{}.json", from.slug(), net::unix()).into());
     if path.exists() {
-        bail!("{} exists already", path.display());
+        bail!("{}", t!("{} exists already", path.display()));
     }
     println!();
     let mut backup = Backup::new(from, net::unix());
@@ -716,7 +720,7 @@ async fn backup(from: Service, output: Option<PathBuf>, store: &Store) -> Result
     playlists.extend(source.playlists().await?);
     let mut unread = 0;
     for playlist in &playlists {
-        let live = Live::spinner(&format!("Reading {}", bold(&playlist.name)));
+        let live = Live::spinner(&t!("Reading {}", bold(&playlist.name)));
         let read = source.tracks(playlist).await;
         drop(live);
         match read {
@@ -733,7 +737,7 @@ async fn backup(from: Service, output: Option<PathBuf>, store: &Store) -> Result
     }
     for (kind, what) in [(Kind::Album, "album"), (Kind::Artist, "artist")] {
         if source.has(kind) {
-            let live = Live::spinner(&format!("Reading {}", bold(library_name(kind))));
+            let live = Live::spinner(&t!("Reading {}", bold(library_name(kind))));
             let items = source.library(kind).await?;
             drop(live);
             ui::done(&format!("{}  {}", bold(library_name(kind)), count(items.len(), what)));
@@ -743,10 +747,10 @@ async fn backup(from: Service, output: Option<PathBuf>, store: &Store) -> Result
     backup.write(&path)?;
     println!();
     if unread > 0 {
-        ui::warn(&format!("{} could not be read and is not in the backup", count(unread, "playlist")));
+        ui::warn(&t!("{} could not be read and is not in the backup", count(unread, "playlist")));
     }
-    ui::done(&format!("Saved in {}", bold(&path.display().to_string())));
-    ui::note("Put it back with `nullconvert restore`, on this service or another one");
+    ui::done(&t!("Saved in {}", bold(&path.display().to_string())));
+    ui::note(tr("Put it back with `nullconvert restore`, on this service or another one"));
     Ok(unread == 0)
 }
 
@@ -754,7 +758,7 @@ async fn export_all(source: &dyn Provider, chosen: &[Thing], format: Format, out
     println!();
     for thing in chosen {
         let Thing::Playlist(playlist) = thing else { continue };
-        let live = Live::spinner(&format!("Reading {}", bold(&playlist.name)));
+        let live = Live::spinner(&t!("Reading {}", bold(&playlist.name)));
         let read = source.tracks(playlist).await?;
         drop(live);
         let path = files::export(output, format, source.service(), playlist, &read.tracks)?;
@@ -767,23 +771,23 @@ async fn export_all(source: &dyn Provider, chosen: &[Thing], format: Format, out
 async fn undo(yes: bool, store: &Store) -> Result<bool> {
     let runs = history::runs(&store.dir().join("history"));
     let Some(run) = runs.first() else {
-        ui::note("There is nothing to undo");
+        ui::note(tr("There is nothing to undo"));
         return Ok(true);
     };
     let on: Vec<_> = run.services().into_iter().map(brand).collect();
-    println!("\n  {} on {}: {}\n", ago(run.started), on.join(", "), run.summary());
+    println!("\n  {}\n", t!("{} on {}: {}", ago(run.started), on.join(", "), run.summary()));
     if !yes {
         if !ui::interactive() {
-            bail!("add --yes to undo without being asked");
+            bail!("{}", t!("add --yes to undo without being asked"));
         }
-        if !Confirm::new("Take this back?").with_default(false).prompt()? {
+        if !Confirm::new(tr("Take this back?")).with_default(false).prompt()? {
             return Ok(true);
         }
     }
     let mut remarks = Vec::new();
     for service in run.services() {
         let provider = connect(service, store).await?;
-        let live = Live::spinner("Taking it back");
+        let live = Live::spinner(tr("Taking it back"));
         remarks.extend(run.undo(provider.as_ref()).await?);
         drop(live);
     }
@@ -795,7 +799,7 @@ async fn undo(yes: bool, store: &Store) -> Result<bool> {
         pairs.retain(|p| {
             let gone = [&p.from, &p.to].iter().any(|s| made.contains(&(s.service, s.id.as_str())));
             if gone {
-                remarks.push(format!("No longer syncing {}", p.name));
+                remarks.push(t!("No longer syncing {}", p.name));
             }
             !gone
         });
@@ -808,7 +812,7 @@ async fn undo(yes: bool, store: &Store) -> Result<bool> {
     for remark in remarks {
         ui::warn(&remark);
     }
-    ui::done("Undone");
+    ui::done(tr("Undone"));
     Ok(true)
 }
 
@@ -817,13 +821,13 @@ async fn sync(action: Option<SyncAction>, store: &Store) -> Result<bool> {
     match action {
         SyncAction::Add { from, to, playlists, all, liked, both, public } => {
             if from == to {
-                bail!("{from} to {to} is the same place");
+                bail!("{}", t!("{} to {} is the same place", from, to));
             }
             ui::logo(from.color(), to.color());
             let selection = Selection { playlists, all, liked, ..Selection::default() };
             let source = connect(from, store).await?;
             let target = connect(to, store).await?;
-            let live = Live::spinner("Looking through your playlists");
+            let live = Live::spinner(tr("Looking through your playlists"));
             let mine = source.playlists().await?;
             let existing: HashMap<_, _> = target.playlists().await?.into_iter().map(|p| (p.id.clone(), p)).collect();
             drop(live);
@@ -847,7 +851,7 @@ async fn sync(action: Option<SyncAction>, store: &Store) -> Result<bool> {
                     (p.from == pair.from && p.to == pair.to) || (p.from == pair.to && p.to == pair.from)
                 });
                 if known {
-                    ui::note(&format!("{} is in sync already", playlist.name));
+                    ui::note(&t!("{} is in sync already", playlist.name));
                     continue;
                 }
                 let index = store.edit_syncs(|pairs| {
@@ -859,14 +863,14 @@ async fn sync(action: Option<SyncAction>, store: &Store) -> Result<bool> {
             let signed_in = HashMap::from([(from, Ok(source)), (to, Ok(target))]);
             let ok = run_syncs(&fresh, signed_in, false, false, store).await? && !fresh.is_empty();
             if ok {
-                ui::note("Update them with `nullconvert sync`, or have it done with `nullconvert sync schedule 6h`");
+                ui::note(tr("Update them with `nullconvert sync`, or have it done with `nullconvert sync schedule 6h`"));
             }
             Ok(ok)
         }
         SyncAction::Run { dry_run, force, notify, .. } => {
             let all: Vec<usize> = (0..store.syncs().len()).collect();
             if all.is_empty() {
-                ui::note("Nothing to sync yet. Start with `nullconvert sync add spotify deezer`");
+                ui::note(tr("Nothing to sync yet. Start with `nullconvert sync add spotify deezer`"));
                 return Ok(true);
             }
             let before = store.syncs();
@@ -874,18 +878,18 @@ async fn sync(action: Option<SyncAction>, store: &Store) -> Result<bool> {
             if notify && !dry_run {
                 match &result {
                     Ok(_) => tell(&before, &store.syncs()),
-                    Err(e) => _ = notify::show("Your playlists could not be synced", &format!("{e:#}")),
+                    Err(e) => _ = notify::show(tr("Your playlists could not be synced"), &format!("{e:#}")),
                 }
             }
             result
         }
         SyncAction::List => {
             for (i, pair) in store.syncs().iter().enumerate() {
-                let when = if pair.last == 0 { "Never ran".into() } else { ago(pair.last) };
+                let when = if pair.last == 0 { tr("Never ran").into() } else { ago(pair.last) };
                 println!("  {} {}  {}", dim(&format!("{}.", i + 1)), title(pair), dim(&format!("{when}: {}", pair.note)));
             }
             if store.syncs().is_empty() {
-                ui::note("Nothing yet");
+                ui::note(tr("Nothing yet"));
             }
             Ok(true)
         }
@@ -894,25 +898,25 @@ async fn sync(action: Option<SyncAction>, store: &Store) -> Result<bool> {
                 let index = number.checked_sub(1).filter(|i| *i < pairs.len())?;
                 Some(pairs.remove(index))
             })?;
-            let Some(pair) = removed else { bail!("there is no number {number}. See `nullconvert sync list`") };
-            ui::done(&format!("No longer syncing {}. Both playlists are still there", bold(&pair.name)));
+            let Some(pair) = removed else { bail!("{}", t!("there is no number {}. See `nullconvert sync list`", number)) };
+            ui::done(&t!("No longer syncing {}. Both playlists are still there", bold(&pair.name)));
             Ok(true)
         }
         SyncAction::Schedule { every, notify } => {
             let (minutes, text) = match every {
-                Every::HalfHour => (30, "every half hour"),
-                Every::Hour => (60, "every hour"),
-                Every::SixHours => (360, "every 6 hours"),
-                Every::Day => (1440, "every day"),
+                Every::HalfHour => (30, tr("every half hour")),
+                Every::Hour => (60, tr("every hour")),
+                Every::SixHours => (360, tr("every 6 hours")),
+                Every::Day => (1440, tr("every day")),
                 Every::Off => {
                     schedule::clear()?;
-                    ui::done("No longer syncing automatically");
+                    ui::done(tr("No longer syncing automatically"));
                     return Ok(true);
                 }
             };
             schedule::set(minutes, notify)?;
-            ui::done(&format!("Syncing {} while this computer is on", bold(text)));
-            ui::note("See how it went with `nullconvert sync list`");
+            ui::done(&t!("Syncing {} while this computer is on", bold(text)));
+            ui::note(tr("See how it went with `nullconvert sync list`"));
             Ok(true)
         }
     }
@@ -924,8 +928,11 @@ fn tell(before: &[Pair], after: &[Pair]) {
         .iter()
         .zip(before)
         .filter(|(now, then)| {
-            let failed = now.note.starts_with("failed");
-            if failed { now.note != then.note } else { !now.note.starts_with("up to date") }
+            match now.outcome {
+                Went::Same => false,
+                Went::Changed => true,
+                Went::Failed => now.note != then.note,
+            }
         })
         .map(|(now, _)| format!("{}: {}", now.name, now.note))
         .collect();
@@ -934,10 +941,10 @@ fn tell(before: &[Pair], after: &[Pair]) {
     }
     let mut text = lines.iter().take(3).cloned().collect::<Vec<_>>().join("\n");
     if lines.len() > 3 {
-        text.push_str(&format!("\nand {} more", lines.len() - 3));
+        text.push_str(&t!("\nand {} more", lines.len() - 3));
     }
-    let failed = after.iter().any(|p| p.note.starts_with("failed"));
-    notify::show(if failed { "Not all playlists could be synced" } else { "Your playlists were synced" }, &text);
+    let failed = after.iter().any(|p| p.outcome == Went::Failed);
+    notify::show(if failed { tr("Not all playlists could be synced") } else { tr("Your playlists were synced") }, &text);
 }
 
 /// Never write to a playlist that was deleted. Playlists of others aren't always listed.
@@ -950,7 +957,7 @@ async fn still_there(pair: &Pair, on: [&dyn Provider; 2], present: &mut HashMap<
             slot.insert(provider.playlists().await?.into_iter().map(|p| p.id).collect());
         }
         if !present[&side.service].contains(&side.id) {
-            bail!("the playlist on {} is gone. Stop syncing it with `nullconvert sync remove`", side.service);
+            bail!("{}", t!("the playlist on {} is gone. Stop syncing it with `nullconvert sync remove`", side.service));
         }
     }
     Ok(())
@@ -978,7 +985,7 @@ async fn run_syncs<'s>(
                 slot.insert(connect(service, store).await);
             }
         }
-        let live = Live::spinner(&format!("Comparing {}", bold(&pair.name)));
+        let live = Live::spinner(&t!("Comparing {}", bold(&pair.name)));
         let result = match (&signed_in[&pair.from.service], &signed_in[&pair.to.service]) {
             (Ok(from), Ok(to)) => {
                 let sync = Sync { from: from.as_ref(), to: to.as_ref(), store, dry_run, force };
@@ -990,16 +997,16 @@ async fn run_syncs<'s>(
             (Err(e), _) | (_, Err(e)) => Err(anyhow::anyhow!("{e:#}")),
         };
         drop(live);
-        pair.note = match result {
+        (pair.outcome, pair.note) = match result {
             Ok(plan) => {
                 ui::done(&format!("{}  {}", title(&pair), plan.summary()));
-                plan.summary()
+                (if plan.is_empty() { Went::Same } else { Went::Changed }, plan.summary())
             }
             Err(e) if e.is::<InquireError>() => return Err(e),
             Err(e) => {
                 ok = false;
                 ui::fail(&format!("{}: {e:#}", bold(&pair.name)));
-                format!("failed: {e:#}")
+                (Went::Failed, t!("failed: {}", format!("{e:#}")))
             }
         };
         if !dry_run {
@@ -1009,18 +1016,24 @@ async fn run_syncs<'s>(
         }
     }
     if dry_run {
-        ui::note("Dry run: nothing was changed");
+        ui::note(tr("Dry run: nothing was changed"));
     }
     Ok(ok)
+}
+
+/// For in the middle of a sentence.
+fn lower(text: &str) -> String {
+    let mut letters = text.chars();
+    letters.next().map_or_else(String::new, |first| first.to_lowercase().chain(letters).collect())
 }
 
 /// "5 minutes ago".
 fn ago(then: u64) -> String {
     match net::unix().saturating_sub(then) {
-        0..=59 => "Just now".into(),
-        s @ 60..=3599 => format!("{} ago", count(s as usize / 60, "minute")),
-        s @ 3600..=86_399 => format!("{} ago", count(s as usize / 3600, "hour")),
-        s => format!("{} ago", count(s as usize / 86_400, "day")),
+        0..=59 => tr("Just now").into(),
+        s @ 60..=3599 => t!("{} ago", count(s as usize / 60, "minute")),
+        s @ 3600..=86_399 => t!("{} ago", count(s as usize / 3600, "hour")),
+        s => t!("{} ago", count(s as usize / 86_400, "day")),
     }
 }
 
@@ -1051,31 +1064,31 @@ async fn tidy(which: Which, tool: Tool, yes: bool, public: bool, store: &Store) 
 }
 
 async fn use_tool(tools: &Tools<'_>, tool: Tool, chosen: &[Playlist]) -> Result<bool> {
-    let missing = |what: &str| anyhow::anyhow!("add {what}");
+    let missing = |what: &str| anyhow::anyhow!("{}", t!("add {}", what));
     let ask = ui::interactive();
     // Settle the questions first, so the rest can run by itself.
     let tool = match tool {
         Tool::Merge(name) => {
             if chosen.len() < 2 {
-                bail!("pick at least two playlists to merge");
+                bail!("{}", t!("pick at least two playlists to merge"));
             }
             let names = chosen.iter().map(|p| p.name.as_str()).collect::<Vec<_>>().join(" + ");
             Tool::Merge(Some(match name {
                 Some(name) => name,
-                None if ask => Text::new("Name of the new playlist:").with_default(&names).prompt()?,
+                None if ask => Text::new(tr("Name of the new playlist:")).with_default(&names).prompt()?,
                 None => names,
             }))
         }
         Tool::Split(None) if ask => {
-            let size = CustomType::<usize>::new("Most songs per playlist:")
+            let size = CustomType::<usize>::new(tr("Most songs per playlist:"))
                 .with_default(100)
-                .with_error_message("Type a number")
+                .with_error_message(tr("Type a number"))
                 .prompt()?;
             Tool::Split(Some(Split::Size(size.max(1))))
         }
-        Tool::Split(None) => return Err(missing("--size 100 or --parts 3")),
-        Tool::Sort(None, reverse) if ask => Tool::Sort(Some(Select::new("In what order?", By::ALL.to_vec()).prompt()?), reverse),
-        Tool::Sort(None, _) => return Err(missing("--by title, artist, album, length, reverse or shuffle")),
+        Tool::Split(None) => return Err(missing(tr("--size 100 or --parts 3"))),
+        Tool::Sort(None, reverse) if ask => Tool::Sort(Some(Select::new(tr("In what order?"), By::ALL.to_vec()).prompt()?), reverse),
+        Tool::Sort(None, _) => return Err(missing(tr("--by title, artist, album, length, reverse or shuffle"))),
         tool => tool,
     };
     println!();
@@ -1107,14 +1120,14 @@ async fn use_tool(tools: &Tools<'_>, tool: Tool, chosen: &[Playlist]) -> Result<
         }
     }
     if tools.dry_run {
-        ui::note("Dry run: nothing was changed");
+        ui::note(tr("Dry run: nothing was changed"));
     }
     Ok(ok)
 }
 
 async fn browse(store: &Store) -> Result<bool> {
     if !ui::interactive() {
-        bail!("browsing needs a terminal");
+        bail!("{}", t!("browsing needs a terminal"));
     }
     let mut browser = Browser::new(store);
     while let Some(action) = browser.choose().await? {
@@ -1135,7 +1148,7 @@ async fn browse(store: &Store) -> Result<bool> {
             browser.forget(service);
         }
         println!();
-        match Text::new("Press enter to go back").with_help_message("esc to stop here").prompt() {
+        match Text::new(tr("Press enter to go back")).with_help_message(tr("esc to stop here")).prompt() {
             Ok(_) => {}
             Err(InquireError::OperationCanceled) => break,
             Err(e) => return Err(e.into()),
@@ -1150,7 +1163,7 @@ async fn act(action: Action, browser: &Browser<'_>, store: &Store) -> Result<boo
         setup::login(service, store).await?;
         return Ok(true);
     }
-    let Some(on) = browser.provider(service) else { bail!("{service} isn't ready yet") };
+    let Some(on) = browser.provider(service) else { bail!("{}", t!("{} isn't ready yet", service)) };
     let things = || playlists.iter().cloned().map(Thing::Playlist).collect::<Vec<_>>();
     let tool = match what {
         What::Convert(to) => {
@@ -1163,7 +1176,7 @@ async fn act(action: Action, browser: &Browser<'_>, store: &Store) -> Result<boo
             return transfer_all(on.as_ref(), &targets, &things(), &options, store).await;
         }
         What::Export => {
-            let folder = Text::new("Folder to put them in:").with_default(".").prompt()?;
+            let folder = Text::new(tr("Folder to put them in:")).with_default(".").prompt()?;
             return export_all(on.as_ref(), &things(), Format::Csv, std::path::Path::new(folder.trim())).await;
         }
         What::Merge => Tool::Merge(None),
@@ -1199,7 +1212,7 @@ impl fmt::Display for Thing {
             Thing::Playlist(p) if p.liked => write!(f, "♥ {}", p.name),
             Thing::Playlist(p) => {
                 let size = if p.count == 0 { String::new() } else { format!(" · {}", count(p.count, "track")) };
-                write!(f, "{}{size}{}", p.name, if p.owned { "" } else { " · followed" })
+                write!(f, "{}{size}{}", p.name, if p.owned { "" } else { tr(" · followed") })
             }
             Thing::Library(_) => write!(f, "★ {}", self.name()),
         }
@@ -1214,7 +1227,7 @@ async fn choose(selection: &Selection, source: &dyn Provider, mine: Vec<Playlist
     }
     for (wanted, kind) in [(selection.albums, Kind::Album), (selection.artists, Kind::Artist)] {
         if wanted && !library.contains(&kind) {
-            bail!("{} can't be converted between these services", library_name(kind).to_lowercase());
+            bail!("{}", t!("{} can't be converted between these services", lower(library_name(kind))));
         }
         if wanted || (selection.everything && library.contains(&kind)) {
             chosen.push(Thing::Library(kind));
@@ -1231,18 +1244,18 @@ async fn choose(selection: &Selection, source: &dyn Provider, mine: Vec<Playlist
     }
     if chosen.is_empty() && !all {
         if !ui::interactive() {
-            bail!("say what to convert: add links or names, --all, --liked or --everything");
+            bail!("{}", t!("say what to convert: add links or names, --all, --liked or --everything"));
         }
         let mut rows = vec![Thing::Playlist(Playlist::liked())];
         rows.extend(library.iter().copied().map(Thing::Library));
         rows.extend(mine.into_iter().map(Thing::Playlist));
-        chosen = MultiSelect::new("What do you want to take along?", rows)
-            .with_help_message("space to pick, → for all, type to search, enter to start")
+        chosen = MultiSelect::new(tr("What do you want to take along?"), rows)
+            .with_help_message(tr("space to pick, → for all, type to search, enter to start"))
             .with_page_size(12)
-            .with_validator(MinLengthValidator::new(1).with_message("Pick at least one with space"))
+            .with_validator(MinLengthValidator::new(1).with_message(tr("Pick at least one with space")))
             .with_formatter(&|picked| match picked {
                 [one] => one.value.name().to_string(),
-                many => format!("{} picked", many.len()),
+                many => t!("{} picked", many.len()),
             })
             .prompt()?;
     }
@@ -1252,14 +1265,14 @@ async fn choose(selection: &Selection, source: &dyn Provider, mine: Vec<Playlist
         Thing::Library(_) => true,
     });
     if chosen.is_empty() {
-        bail!("there are no playlists to convert");
+        bail!("{}", t!("there are no playlists to convert"));
     }
     Ok(chosen)
 }
 
 fn by_name(wanted: &str, mine: &[Playlist]) -> Result<Playlist> {
     if wanted.contains("://") {
-        bail!("that isn't a playlist link of the service you're converting from: {wanted}");
+        bail!("{}", t!("that isn't a playlist link of the service you're converting from: {}", wanted));
     }
     let same: Vec<_> = mine.iter().filter(|p| p.name.to_lowercase() == wanted.to_lowercase()).collect();
     match same[..] {
@@ -1267,11 +1280,11 @@ fn by_name(wanted: &str, mine: &[Playlist]) -> Result<Playlist> {
         [] => {
             let close = |p: &&Playlist| (strsim::jaro_winkler(&p.name.to_lowercase(), &wanted.to_lowercase()) * 1000.0) as u32;
             match mine.iter().max_by_key(close).filter(|p| close(p) > 800) {
-                Some(p) => bail!("no playlist called \"{wanted}\". Did you mean \"{}\"?", p.name),
-                None => bail!("no playlist called \"{wanted}\""),
+                Some(p) => bail!("{}", t!("no playlist called \"{}\". Did you mean \"{}\"?", wanted, p.name)),
+                None => bail!("{}", t!("no playlist called \"{}\"", wanted)),
             }
         }
-        _ => bail!("{} playlists are called \"{wanted}\". Use the link instead", same.len()),
+        _ => bail!("{}", t!("{} playlists are called \"{}\". Use the link instead", same.len(), wanted)),
     }
 }
 

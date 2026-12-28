@@ -1,0 +1,1523 @@
+1 track
+nl: 1 nummer
+de: 1 Titel
+fr: 1 titre
+es: 1 canción
+
+{} tracks
+nl: {} nummers
+de: {} Titel
+fr: {} titres
+es: {} canciones
+
+1 song
+nl: 1 nummer
+de: 1 Titel
+fr: 1 titre
+es: 1 canción
+
+{} songs
+nl: {} nummers
+de: {} Titel
+fr: {} titres
+es: {} canciones
+
+1 playlist
+nl: 1 playlist
+de: 1 Playlist
+fr: 1 playlist
+es: 1 playlist
+
+{} playlists
+nl: {} playlists
+de: {} Playlists
+fr: {} playlists
+es: {} playlists
+
+1 album
+nl: 1 album
+de: 1 Album
+fr: 1 album
+es: 1 álbum
+
+{} albums
+nl: {} albums
+de: {} Alben
+fr: {} albums
+es: {} álbumes
+
+1 artist
+nl: 1 artiest
+de: 1 Künstler
+fr: 1 artiste
+es: 1 artista
+
+{} artists
+nl: {} artiesten
+de: {} Künstler
+fr: {} artistes
+es: {} artistas
+
+1 podcast
+nl: 1 podcast
+de: 1 Podcast
+fr: 1 podcast
+es: 1 pódcast
+
+{} podcasts
+nl: {} podcasts
+de: {} Podcasts
+fr: {} podcasts
+es: {} pódcasts
+
+1 duplicate
+nl: 1 dubbel nummer
+de: 1 Duplikat
+fr: 1 doublon
+es: 1 duplicado
+
+{} duplicates
+nl: {} dubbele nummers
+de: {} Duplikate
+fr: {} doublons
+es: {} duplicados
+
+1 minute
+nl: 1 minuut
+de: 1 Minute
+fr: 1 minute
+es: 1 minuto
+
+{} minutes
+nl: {} minuten
+de: {} Minuten
+fr: {} minutes
+es: {} minutos
+
+1 hour
+nl: 1 uur
+de: 1 Stunde
+fr: 1 heure
+es: 1 hora
+
+{} hours
+nl: {} uur
+de: {} Stunden
+fr: {} heures
+es: {} horas
+
+1 day
+nl: 1 dag
+de: 1 Tag
+fr: 1 jour
+es: 1 día
+
+{} days
+nl: {} dagen
+de: {} Tagen
+fr: {} jours
+es: {} días
+
+{} seconds
+nl: {} seconden
+de: {} Sekunden
+fr: {} secondes
+es: {} segundos
+
+1 playlist made
+nl: 1 playlist gemaakt
+de: 1 Playlist erstellt
+fr: 1 playlist créée
+es: 1 playlist creada
+
+{} playlists made
+nl: {} playlists gemaakt
+de: {} Playlists erstellt
+fr: {} playlists créées
+es: {} playlists creadas
+
+1 track added
+nl: 1 nummer toegevoegd
+de: 1 Titel hinzugefügt
+fr: 1 titre ajouté
+es: 1 canción añadida
+
+{} tracks added
+nl: {} nummers toegevoegd
+de: {} Titel hinzugefügt
+fr: {} titres ajoutés
+es: {} canciones añadidas
+
+1 track removed
+nl: 1 nummer verwijderd
+de: 1 Titel entfernt
+fr: 1 titre supprimé
+es: 1 canción eliminada
+
+{} tracks removed
+nl: {} nummers verwijderd
+de: {} Titel entfernt
+fr: {} titres supprimés
+es: {} canciones eliminadas
+
+1 song liked
+nl: 1 nummer geliket
+de: 1 Titel geliket
+fr: 1 titre aimé
+es: 1 canción marcada como favorita
+
+{} songs liked
+nl: {} nummers geliket
+de: {} Titel geliket
+fr: {} titres aimés
+es: {} canciones marcadas como favoritas
+
+1 song unliked
+nl: 1 like weggehaald
+de: 1 Like entfernt
+fr: 1 titre retiré des favoris
+es: 1 canción quitada de favoritos
+
+{} songs unliked
+nl: {} likes weggehaald
+de: {} Likes entfernt
+fr: {} titres retirés des favoris
+es: {} canciones quitadas de favoritos
+
+1 album saved
+nl: 1 album opgeslagen
+de: 1 Album gespeichert
+fr: 1 album enregistré
+es: 1 álbum guardado
+
+{} albums saved
+nl: {} albums opgeslagen
+de: {} Alben gespeichert
+fr: {} albums enregistrés
+es: {} álbumes guardados
+
+1 artist followed
+nl: 1 artiest gevolgd
+de: 1 Künstler gefolgt
+fr: 1 artiste suivi
+es: 1 artista seguido
+
+{} artists followed
+nl: {} artiesten gevolgd
+de: {} Künstlern gefolgt
+fr: {} artistes suivis
+es: {} artistas seguidos
+
+{} as {}
+nl: {} als {}
+de: {} als {}
+fr: {} avec le compte {}
+es: {} como {}
+
+Connecting to {}
+nl: Verbinden met {}
+de: Verbinde mit {}
+fr: Connexion à {}
+es: Conectando con {}
+
+Signed in to {} as {}
+nl: Ingelogd bij {} als {}
+de: Bei {} angemeldet als {}
+fr: Connecté à {} avec le compte {}
+es: Sesión iniciada en {} como {}
+
+Forgot your {} login
+nl: Je {}-login is vergeten
+de: Deine Anmeldung bei {} wurde gelöscht
+fr: Ta connexion à {} a été oubliée
+es: Se ha olvidado tu sesión de {}
+
+not signed in to {}. Run `nullconvert login {}` first
+nl: niet ingelogd bij {}. Doe eerst `nullconvert login {}`
+de: nicht bei {} angemeldet. Führe zuerst `nullconvert login {}` aus
+fr: pas connecté à {}. Lance d'abord `nullconvert login {}`
+es: no has iniciado sesión en {}. Ejecuta primero `nullconvert login {}`
+
+This version can do more, so Spotify has to ask for your permission once more
+nl: Deze versie kan meer, dus Spotify moet je nog een keer om toestemming vragen
+de: Diese Version kann mehr, deshalb muss Spotify dich noch einmal um Erlaubnis fragen
+fr: Cette version en fait plus, Spotify doit donc te redemander ton autorisation
+es: Esta versión puede hacer más, así que Spotify tiene que pedirte permiso otra vez
+
+Your browser is opening. If it doesn't, go to:
+nl: Je browser gaat open. Zo niet, ga dan naar:
+de: Dein Browser öffnet sich. Falls nicht, gehe zu:
+fr: Ton navigateur s'ouvre. Sinon, va sur :
+es: Se está abriendo tu navegador. Si no, ve a:
+
+Open this in your browser:
+nl: Open dit in je browser:
+de: Öffne das in deinem Browser:
+fr: Ouvre ceci dans ton navigateur :
+es: Abre esto en tu navegador:
+
+Waiting for you to approve it in the browser
+nl: Wachten tot je het goedkeurt in de browser
+de: Warte auf deine Zustimmung im Browser
+fr: En attente de ton accord dans le navigateur
+es: Esperando a que lo apruebes en el navegador
+
+{}. Try copying it again
+nl: {}. Probeer het opnieuw te kopiëren
+de: {}. Versuche, es noch einmal zu kopieren
+fr: {}. Essaie de le copier à nouveau
+es: {}. Intenta copiarlo otra vez
+
+Connect Spotify (once, about two minutes)
+nl: Spotify verbinden (eenmalig, ongeveer twee minuten)
+de: Spotify verbinden (einmalig, etwa zwei Minuten)
+fr: Connecter Spotify (une seule fois, environ deux minutes)
+es: Conectar Spotify (una sola vez, unos dos minutos)
+
+Connect Tidal (once, about two minutes)
+nl: Tidal verbinden (eenmalig, ongeveer twee minuten)
+de: Tidal verbinden (einmalig, etwa zwei Minuten)
+fr: Connecter Tidal (une seule fois, environ deux minutes)
+es: Conectar Tidal (una sola vez, unos dos minutos)
+
+Connect Deezer (once)
+nl: Deezer verbinden (eenmalig)
+de: Deezer verbinden (einmalig)
+fr: Connecter Deezer (une seule fois)
+es: Conectar Deezer (una sola vez)
+
+Connect YouTube Music (once)
+nl: YouTube Music verbinden (eenmalig)
+de: YouTube Music verbinden (einmalig)
+fr: Connecter YouTube Music (une seule fois)
+es: Conectar YouTube Music (una sola vez)
+
+Connect ListenBrainz (once)
+nl: ListenBrainz verbinden (eenmalig)
+de: ListenBrainz verbinden (einmalig)
+fr: Connecter ListenBrainz (une seule fois)
+es: Conectar ListenBrainz (una sola vez)
+
+Connect Apple Music (once)
+nl: Apple Music verbinden (eenmalig)
+de: Apple Music verbinden (einmalig)
+fr: Connecter Apple Music (une seule fois)
+es: Conectar Apple Music (una sola vez)
+
+Open {} and press {}
+nl: Open {} en klik op {}
+de: Öffne {} und klicke auf {}
+fr: Ouvre {} et clique sur {}
+es: Abre {} y pulsa {}
+
+Open {}, log in and press {}
+nl: Open {}, log in en klik op {}
+de: Öffne {}, melde dich an und klicke auf {}
+fr: Ouvre {}, connecte-toi et clique sur {}
+es: Abre {}, inicia sesión y pulsa {}
+
+Name it anything. Redirect URI: {}
+nl: De naam maakt niet uit. Redirect URI: {}
+de: Der Name ist egal. Redirect URI: {}
+fr: Donne-lui le nom que tu veux. Redirect URI : {}
+es: Ponle el nombre que quieras. Redirect URI: {}
+
+Tick {}, save, and copy the {}
+nl: Vink {} aan, sla op en kopieer de {}
+de: Setze das Häkchen bei {}, speichere und kopiere die {}
+fr: Coche {}, enregistre et copie le {}
+es: Marca {}, guarda y copia el {}
+
+In its settings, add the redirect URI {}
+nl: Voeg bij de instellingen de redirect URI {} toe
+de: Füge in den Einstellungen die Redirect URI {} hinzu
+fr: Dans ses paramètres, ajoute la redirect URI {}
+es: En sus ajustes, añade la redirect URI {}
+
+Enable the scopes for {}, {}, {} and {}
+nl: Zet de scopes voor {}, {}, {} en {} aan
+de: Aktiviere die Scopes für {}, {}, {} und {}
+fr: Active les scopes pour {}, {}, {} et {}
+es: Activa los scopes de {}, {}, {} y {}
+
+Save, and copy the {}
+nl: Sla op en kopieer de {}
+de: Speichere und kopiere die {}
+fr: Enregistre et copie le {}
+es: Guarda y copia el {}
+
+Spotify only allows this if the account that makes the app has Premium
+nl: Spotify staat dit alleen toe als het account dat de app maakt Premium heeft
+de: Spotify erlaubt das nur, wenn das Konto, das die App erstellt, Premium hat
+fr: Spotify ne l'autorise que si le compte qui crée l'app a Premium
+es: Spotify solo lo permite si la cuenta que crea la app tiene Premium
+
+That doesn't look right: a Client ID is 32 letters and digits
+nl: Dat lijkt niet te kloppen: een Client ID is 32 letters en cijfers
+de: Das sieht nicht richtig aus: Eine Client ID hat 32 Buchstaben und Ziffern
+fr: Ça ne semble pas correct : un Client ID fait 32 lettres et chiffres
+es: Eso no parece correcto: un Client ID tiene 32 letras y números
+
+That doesn't look right: {}
+nl: Dat lijkt niet te kloppen: {}
+de: Das sieht nicht richtig aus: {}
+fr: Ça ne semble pas correct : {}
+es: Eso no parece correcto: {}
+
+Log in at {}
+nl: Log in op {}
+de: Melde dich an bei {}
+fr: Connecte-toi sur {}
+es: Inicia sesión en {}
+
+Press {}, then open {} (Firefox: {})
+nl: Druk op {} en open dan {} (Firefox: {})
+de: Drücke {} und öffne dann {} (Firefox: {})
+fr: Appuie sur {}, puis ouvre {} (Firefox : {})
+es: Pulsa {} y abre {} (Firefox: {})
+
+Copy the value of the cookie called {}
+nl: Kopieer de waarde van de cookie die {} heet
+de: Kopiere den Wert des Cookies namens {}
+fr: Copie la valeur du cookie nommé {}
+es: Copia el valor de la cookie llamada {}
+
+Deezer gives out no app keys, so this uses your own browser login
+nl: Deezer geeft geen app-sleutels uit, dus dit gebruikt je eigen browserlogin
+de: Deezer vergibt keine App-Schlüssel, deshalb wird deine eigene Browser-Anmeldung benutzt
+fr: Deezer ne donne pas de clés d'app, on utilise donc la connexion de ton navigateur
+es: Deezer no da claves para apps, así que se usa la sesión de tu navegador
+
+Treat that value like a password. It's saved on this computer and only sent to deezer.com
+nl: Behandel die waarde als een wachtwoord. Hij wordt op deze computer bewaard en alleen naar deezer.com gestuurd
+de: Behandle diesen Wert wie ein Passwort. Er wird auf diesem Computer gespeichert und nur an deezer.com gesendet
+fr: Traite cette valeur comme un mot de passe. Elle est gardée sur cet ordinateur et n'est envoyée qu'à deezer.com
+es: Trata ese valor como una contraseña. Se guarda en este ordenador y solo se envía a deezer.com
+
+That doesn't look right: it's a long row of letters and digits
+nl: Dat lijkt niet te kloppen: het is een lange rij letters en cijfers
+de: Das sieht nicht richtig aus: Es ist eine lange Reihe aus Buchstaben und Ziffern
+fr: Ça ne semble pas correct : c'est une longue suite de lettres et de chiffres
+es: Eso no parece correcto: es una larga serie de letras y números
+
+Open {} and make sure you're logged in
+nl: Open {} en zorg dat je ingelogd bent
+de: Öffne {} und stelle sicher, dass du angemeldet bist
+fr: Ouvre {} et vérifie que tu es connecté
+es: Abre {} y comprueba que has iniciado sesión
+
+Press {}, open {}, and type {} in its filter
+nl: Druk op {}, open {} en typ {} in het filter
+de: Drücke {}, öffne {} und gib {} in den Filter ein
+fr: Appuie sur {}, ouvre {} et tape {} dans le filtre
+es: Pulsa {}, abre {} y escribe {} en el filtro
+
+Click {} on the page, then click the first line that appears in the list
+nl: Klik op {} op de pagina en dan op de eerste regel die in de lijst verschijnt
+de: Klicke auf der Seite auf {} und dann auf die erste Zeile, die in der Liste erscheint
+fr: Clique sur {} dans la page, puis sur la première ligne qui apparaît dans la liste
+es: Pulsa {} en la página y luego la primera línea que aparezca en la lista
+
+Under {}, copy the whole value of {}
+nl: Kopieer onder {} de hele waarde van {}
+de: Kopiere unter {} den ganzen Wert von {}
+fr: Sous {}, copie toute la valeur de {}
+es: En {}, copia el valor completo de {}
+
+YouTube Music has no way in for apps, so this uses your own browser login
+nl: YouTube Music heeft geen ingang voor apps, dus dit gebruikt je eigen browserlogin
+de: YouTube Music hat keinen Zugang für Apps, deshalb wird deine eigene Browser-Anmeldung benutzt
+fr: YouTube Music n'a pas d'accès pour les apps, on utilise donc la connexion de ton navigateur
+es: YouTube Music no tiene acceso para apps, así que se usa la sesión de tu navegador
+
+That value gives access to your Google account: never share it. It's saved on this computer and only sent to music.youtube.com
+nl: Die waarde geeft toegang tot je Google-account: deel hem nooit. Hij wordt op deze computer bewaard en alleen naar music.youtube.com gestuurd
+de: Dieser Wert gibt Zugriff auf dein Google-Konto: Teile ihn nie. Er wird auf diesem Computer gespeichert und nur an music.youtube.com gesendet
+fr: Cette valeur donne accès à ton compte Google : ne la partage jamais. Elle est gardée sur cet ordinateur et n'est envoyée qu'à music.youtube.com
+es: Ese valor da acceso a tu cuenta de Google: no lo compartas nunca. Se guarda en este ordenador y solo se envía a music.youtube.com
+
+Copy your {}
+nl: Kopieer je {}
+de: Kopiere dein {}
+fr: Copie ton {}
+es: Copia tu {}
+
+Where is your music now?
+nl: Waar staat je muziek nu?
+de: Wo ist deine Musik jetzt?
+fr: Où est ta musique en ce moment ?
+es: ¿Dónde está tu música ahora?
+
+Where should it go?
+nl: Waar moet het naartoe?
+de: Wohin soll sie?
+fr: Où doit-elle aller ?
+es: ¿A dónde quieres llevarla?
+
+What do you want to take along?
+nl: Wat wil je meenemen?
+de: Was möchtest du mitnehmen?
+fr: Que veux-tu emporter ?
+es: ¿Qué quieres llevarte?
+
+space to pick, → for all, type to search, enter to start
+nl: spatie om te kiezen, → voor alles, typ om te zoeken, enter om te starten
+de: Leertaste zum Auswählen, → für alle, tippen zum Suchen, Enter zum Starten
+fr: espace pour choisir, → pour tout, tape pour chercher, entrée pour lancer
+es: espacio para elegir, → para todo, escribe para buscar, intro para empezar
+
+Pick at least one with space
+nl: Kies er minstens één met spatie
+de: Wähle mindestens eine mit der Leertaste
+fr: Choisis-en au moins une avec espace
+es: Elige al menos una con espacio
+
+{} picked
+nl: {} gekozen
+de: {} ausgewählt
+fr: {} choisis
+es: {} elegidas
+
+Liked songs
+nl: Gelikete nummers
+de: Lieblingssongs
+fr: Titres likés
+es: Canciones que te gustan
+
+Saved albums
+nl: Opgeslagen albums
+de: Gespeicherte Alben
+fr: Albums enregistrés
+es: Álbumes guardados
+
+Followed artists
+nl: Gevolgde artiesten
+de: Gefolgte Künstler
+fr: Artistes suivis
+es: Artistas seguidos
+
+· followed
+nl: · gevolgd
+de: · gefolgt
+fr: · suivie
+es: · seguida
+
+Looking through your playlists
+nl: Je playlists bekijken
+de: Deine Playlists werden durchgesehen
+fr: Lecture de tes playlists
+es: Mirando tus playlists
+
+Looking at {}
+nl: {} bekijken
+de: {} wird angesehen
+fr: Lecture de {}
+es: Mirando {}
+
+Reading {}
+nl: {} lezen
+de: {} wird gelesen
+fr: Lecture de {}
+es: Leyendo {}
+
+Saving to {}
+nl: Opslaan op {}
+de: Wird in {} gespeichert
+fr: Enregistrement sur {}
+es: Guardando en {}
+
+{} of {} found
+nl: {} van {} gevonden
+de: {} von {} gefunden
+fr: {} sur {} trouvés
+es: {} de {} encontradas
+
+{} added
+nl: {} toegevoegd
+de: {} hinzugefügt
+fr: {} ajoutés
+es: {} añadidas
+
+added
+nl: toegevoegd
+de: hinzugefügt
+fr: ajoutés
+es: añadidas
+
+removed
+nl: verwijderd
+de: entfernt
+fr: supprimés
+es: eliminadas
+
+already there
+nl: stonden er al
+de: schon da
+fr: déjà là
+es: ya estaban
+
+repeated
+nl: dubbel
+de: doppelt
+fr: en double
+es: repetidas
+
+refused
+nl: geweigerd
+de: abgelehnt
+fr: refusé
+es: rechazada
+
+cover
+nl: hoes
+de: Cover
+fr: pochette
+es: portada
+
+{} left out
+nl: {} weggelaten
+de: {} ausgelassen
+fr: {} laissés de côté
+es: {} omitidas
+
+{} left out by you
+nl: {} door jou weggelaten
+de: {} von dir ausgelassen
+fr: {} écartés par toi
+es: {} omitidas por ti
+
+{} not music
+nl: {} geen muziek
+de: {} keine Musik
+fr: {} pas de la musique
+es: {} no son música
+
+Left out
+nl: Weggelaten
+de: Ausgelassen
+fr: Laissés de côté
+es: Omitidas
+
+not found
+nl: niet gevonden
+de: nicht gefunden
+fr: introuvable
+es: no encontrada
+
+only similar tracks found
+nl: alleen iets dat erop lijkt gevonden
+de: nur Ähnliches gefunden
+fr: seulement des titres proches
+es: solo hay canciones parecidas
+
+and {} more
+nl: en nog {}
+de: und {} weitere
+fr: et {} de plus
+es: y {} más
+
+Full list: {}
+nl: Hele lijst: {}
+de: Ganze Liste: {}
+fr: Liste complète : {}
+es: Lista completa: {}
+
+Dry run: nothing was changed
+nl: Proefrun: er is niets veranderd
+de: Probelauf: Nichts wurde geändert
+fr: Essai : rien n'a été modifié
+es: Prueba: no se ha cambiado nada
+
+Nothing new to add
+nl: Niets nieuws om toe te voegen
+de: Nichts Neues hinzuzufügen
+fr: Rien de nouveau à ajouter
+es: Nada nuevo que añadir
+
+Changed your mind? nullconvert undo
+nl: Bedacht? nullconvert undo
+de: Doch nicht? nullconvert undo
+fr: Tu as changé d'avis ? nullconvert undo
+es: ¿Has cambiado de idea? nullconvert undo
+
+{}: {} uncertain. Have a look?
+nl: {}: {} onzeker. Even kijken?
+de: {}: {} unsicher. Ansehen?
+fr: {} : {} incertains. Tu veux vérifier ?
+es: {}: {} dudosas. ¿Quieres verlas?
+
+They might be live versions or covers. Say no to leave them out
+nl: Het kunnen live-versies of covers zijn. Zeg nee om ze weg te laten
+de: Es könnten Live-Versionen oder Cover sein. Sag Nein, um sie auszulassen
+fr: Ce sont peut-être des versions live ou des reprises. Réponds non pour les écarter
+es: Pueden ser versiones en directo o covers. Di que no para omitirlas
+
+{} ({}) is
+nl: {} ({}) is
+de: {} ({}) ist
+fr: {} ({}), c'est
+es: {} ({}) es
+
+enter to choose, esc to leave it out
+nl: enter om te kiezen, esc om weg te laten
+de: Enter zum Auswählen, Esc zum Auslassen
+fr: entrée pour choisir, échap pour l'écarter
+es: intro para elegir, esc para omitirla
+
+None of these
+nl: Geen van deze
+de: Nichts davon
+fr: Aucun de ceux-là
+es: Ninguna de estas
+
+Stopped. Matches found so far are kept for next time
+nl: Gestopt. Wat al gevonden is, wordt bewaard voor de volgende keer
+de: Gestoppt. Was schon gefunden wurde, bleibt für das nächste Mal gespeichert
+fr: Arrêté. Ce qui a déjà été trouvé est gardé pour la prochaine fois
+es: Detenido. Lo encontrado hasta ahora se guarda para la próxima vez
+
+nullconvert is already running. Try again when it's done
+nl: nullconvert is al bezig. Probeer het opnieuw als het klaar is
+de: nullconvert läuft bereits. Versuche es noch einmal, wenn es fertig ist
+fr: nullconvert est déjà en cours. Réessaie quand il aura fini
+es: nullconvert ya está en marcha. Vuelve a intentarlo cuando termine
+
+{} to {} is the same place
+nl: {} naar {} is dezelfde plek
+de: {} nach {} ist derselbe Ort
+fr: {} vers {}, c'est le même endroit
+es: {} a {} es el mismo sitio
+
+{} has no private playlists: anyone with the link to a new one can open it
+nl: {} heeft geen privéplaylists: iedereen met de link naar een nieuwe kan hem openen
+de: {} hat keine privaten Playlists: Wer den Link zu einer neuen hat, kann sie öffnen
+fr: {} n'a pas de playlists privées : toute personne ayant le lien d'une nouvelle peut l'ouvrir
+es: {} no tiene playlists privadas: cualquiera con el enlace de una nueva puede abrirla
+
+{}: not possible on {}
+nl: {}: kan niet op {}
+de: {}: geht nicht auf {}
+fr: {} : impossible sur {}
+es: {}: no es posible en {}
+
+{} more not started
+nl: {} andere niet begonnen
+de: {} weitere nicht begonnen
+fr: {} autres non commencées
+es: {} más sin empezar
+
+could not reach {}
+nl: kan {} niet bereiken
+de: {} ist nicht erreichbar
+fr: impossible de joindre {}
+es: no se puede conectar con {}
+
+{} wants a break of about {}. Progress is saved: run the same command again later to continue
+nl: {} wil een pauze van ongeveer {}. Alles is bewaard: geef later dezelfde opdracht om verder te gaan
+de: {} will eine Pause von etwa {}. Der Fortschritt ist gespeichert: Führe später denselben Befehl aus, um weiterzumachen
+fr: {} demande une pause d'environ {}. La progression est gardée : relance la même commande plus tard pour continuer
+es: {} pide una pausa de unos {}. El progreso está guardado: repite el mismo comando más tarde para continuar
+
+rate limit, back in {}s
+nl: even wachten, verder over {}s
+de: kurze Pause, weiter in {}s
+fr: pause imposée, reprise dans {}s
+es: pausa obligada, sigue en {}s
+
+no playlist called \"{}\"
+nl: geen playlist met de naam \"{}\"
+de: keine Playlist namens \"{}\"
+fr: aucune playlist nommée \"{}\"
+es: no hay ninguna playlist llamada \"{}\"
+
+no playlist called \"{}\". Did you mean \"{}\"?
+nl: geen playlist met de naam \"{}\". Bedoelde je \"{}\"?
+de: keine Playlist namens \"{}\". Meintest du \"{}\"?
+fr: aucune playlist nommée \"{}\". Tu voulais dire \"{}\" ?
+es: no hay ninguna playlist llamada \"{}\". ¿Querías decir \"{}\"?
+
+{} playlists are called \"{}\". Use the link instead
+nl: {} playlists heten \"{}\". Gebruik de link
+de: {} Playlists heißen \"{}\". Benutze den Link
+fr: {} playlists s'appellent \"{}\". Utilise plutôt le lien
+es: {} playlists se llaman \"{}\". Usa el enlace
+
+There is nothing to undo
+nl: Er is niets om ongedaan te maken
+de: Es gibt nichts rückgängig zu machen
+fr: Il n'y a rien à annuler
+es: No hay nada que deshacer
+
+Take this back?
+nl: Dit terugdraaien?
+de: Rückgängig machen?
+fr: Annuler tout ça ?
+es: ¿Deshacer esto?
+
+Taking it back
+nl: Terugdraaien
+de: Wird rückgängig gemacht
+fr: Annulation
+es: Deshaciendo
+
+Undone
+nl: Teruggedraaid
+de: Rückgängig gemacht
+fr: Annulé
+es: Deshecho
+
+Kept {}: it has songs that nullconvert didn't add
+nl: {} is bewaard: er staan nummers in die nullconvert niet heeft toegevoegd
+de: {} bleibt: Darin sind Titel, die nullconvert nicht hinzugefügt hat
+fr: {} est gardée : elle contient des titres que nullconvert n'a pas ajoutés
+es: Se conserva {}: tiene canciones que nullconvert no añadió
+
+{} no longer exists
+nl: {} bestaat niet meer
+de: {} gibt es nicht mehr
+fr: {} n'existe plus
+es: {} ya no existe
+
+Put {} back at the end of {}
+nl: {} teruggezet aan het eind van {}
+de: {} wieder ans Ende von {} gesetzt
+fr: {} remis à la fin de {}
+es: {} de vuelta al final de {}
+
+Just now
+nl: Zojuist
+de: Gerade eben
+fr: À l'instant
+es: Ahora mismo
+
+{} ago
+nl: {} geleden
+de: Vor {}
+fr: Il y a {}
+es: Hace {}
+
+Never ran
+nl: Nog nooit
+de: Noch nie
+fr: Jamais lancée
+es: Nunca
+
+Nothing yet
+nl: Nog niets
+de: Noch nichts
+fr: Rien pour l'instant
+es: Nada todavía
+
+up to date
+nl: helemaal bij
+de: auf dem neuesten Stand
+fr: à jour
+es: al día
+
+without a match
+nl: zonder match
+de: ohne Treffer
+fr: sans correspondance
+es: sin equivalente
+
+removals held back
+nl: verwijderingen uitgesteld
+de: Löschungen zurückgehalten
+fr: suppressions en attente
+es: eliminaciones retenidas
+
+failed: {}
+nl: mislukt: {}
+de: fehlgeschlagen: {}
+fr: échec : {}
+es: ha fallado: {}
+
+Comparing {}
+nl: {} vergelijken
+de: {} wird verglichen
+fr: Comparaison de {}
+es: Comparando {}
+
+{} is in sync already
+nl: {} wordt al gesynct
+de: {} wird schon synchronisiert
+fr: {} est déjà synchronisée
+es: {} ya se está sincronizando
+
+Update them with `nullconvert sync`, or have it done with `nullconvert sync schedule 6h`
+nl: Werk ze bij met `nullconvert sync`, of laat het doen met `nullconvert sync schedule 6h`
+de: Aktualisiere sie mit `nullconvert sync` oder automatisch mit `nullconvert sync schedule 6h`
+fr: Mets-les à jour avec `nullconvert sync`, ou automatiquement avec `nullconvert sync schedule 6h`
+es: Actualízalas con `nullconvert sync`, o automáticamente con `nullconvert sync schedule 6h`
+
+Nothing to sync yet. Start with `nullconvert sync add spotify deezer`
+nl: Er is nog niets om te syncen. Begin met `nullconvert sync add spotify deezer`
+de: Noch nichts zu synchronisieren. Beginne mit `nullconvert sync add spotify deezer`
+fr: Rien à synchroniser pour l'instant. Commence par `nullconvert sync add spotify deezer`
+es: Todavía no hay nada que sincronizar. Empieza con `nullconvert sync add spotify deezer`
+
+No longer syncing {}
+nl: {} wordt niet meer gesynct
+de: {} wird nicht mehr synchronisiert
+fr: {} n'est plus synchronisée
+es: {} ya no se sincroniza
+
+No longer syncing {}. Both playlists are still there
+nl: {} wordt niet meer gesynct. Beide playlists zijn er nog
+de: {} wird nicht mehr synchronisiert. Beide Playlists sind noch da
+fr: {} n'est plus synchronisée. Les deux playlists sont toujours là
+es: {} ya no se sincroniza. Las dos playlists siguen ahí
+
+No longer syncing automatically
+nl: Er wordt niet meer automatisch gesynct
+de: Es wird nicht mehr automatisch synchronisiert
+fr: La synchronisation automatique est arrêtée
+es: Ya no se sincroniza automáticamente
+
+Syncing {} while this computer is on
+nl: Synct {} zolang deze computer aanstaat
+de: Synchronisiert {}, solange dieser Computer an ist
+fr: Synchronisation {} tant que cet ordinateur est allumé
+es: Se sincroniza {} mientras este ordenador esté encendido
+
+every half hour
+nl: elk half uur
+de: jede halbe Stunde
+fr: toutes les demi-heures
+es: cada media hora
+
+every hour
+nl: elk uur
+de: jede Stunde
+fr: toutes les heures
+es: cada hora
+
+every 6 hours
+nl: elke 6 uur
+de: alle 6 Stunden
+fr: toutes les 6 heures
+es: cada 6 horas
+
+every day
+nl: elke dag
+de: jeden Tag
+fr: tous les jours
+es: cada día
+
+See how it went with `nullconvert sync list`
+nl: Bekijk hoe het ging met `nullconvert sync list`
+de: Sieh mit `nullconvert sync list`, wie es gelaufen ist
+fr: Vois comment ça s'est passé avec `nullconvert sync list`
+es: Mira cómo ha ido con `nullconvert sync list`
+
+Your playlists were synced
+nl: Je playlists zijn gesynct
+de: Deine Playlists wurden synchronisiert
+fr: Tes playlists ont été synchronisées
+es: Tus playlists se han sincronizado
+
+Not all playlists could be synced
+nl: Niet alle playlists konden worden gesynct
+de: Nicht alle Playlists konnten synchronisiert werden
+fr: Certaines playlists n'ont pas pu être synchronisées
+es: No se han podido sincronizar todas las playlists
+
+Your playlists could not be synced
+nl: Je playlists konden niet worden gesynct
+de: Deine Playlists konnten nicht synchronisiert werden
+fr: Tes playlists n'ont pas pu être synchronisées
+es: Tus playlists no se han podido sincronizar
+
+{} of {} songs disappeared on {}. If you meant that, run `nullconvert sync run --force`
+nl: {} van de {} nummers zijn verdwenen op {}. Was dat de bedoeling, doe dan `nullconvert sync run --force`
+de: {} von {} Titeln sind auf {} verschwunden. Wenn das Absicht war, führe `nullconvert sync run --force` aus
+fr: {} titres sur {} ont disparu sur {}. Si c'est voulu, lance `nullconvert sync run --force`
+es: {} de {} canciones han desaparecido en {}. Si era tu intención, ejecuta `nullconvert sync run --force`
+
+Name of the new playlist:
+nl: Naam van de nieuwe playlist:
+de: Name der neuen Playlist:
+fr: Nom de la nouvelle playlist :
+es: Nombre de la nueva playlist:
+
+Most songs per playlist:
+nl: Maximaal aantal nummers per playlist:
+de: Höchstzahl an Titeln pro Playlist:
+fr: Nombre maximal de titres par playlist :
+es: Máximo de canciones por playlist:
+
+Type a number
+nl: Typ een getal
+de: Gib eine Zahl ein
+fr: Tape un nombre
+es: Escribe un número
+
+In what order?
+nl: In welke volgorde?
+de: In welcher Reihenfolge?
+fr: Dans quel ordre ?
+es: ¿En qué orden?
+
+by title
+nl: op titel
+de: nach Titel
+fr: par titre
+es: por título
+
+by artist
+nl: op artiest
+de: nach Künstler
+fr: par artiste
+es: por artista
+
+by album
+nl: op album
+de: nach Album
+fr: par album
+es: por álbum
+
+by length
+nl: op lengte
+de: nach Länge
+fr: par durée
+es: por duración
+
+reversed
+nl: omgekeerd
+de: umgekehrt
+fr: inversé
+es: al revés
+
+shuffled
+nl: door elkaar
+de: gemischt
+fr: mélangé
+es: mezclado
+
+Making {}
+nl: {} maken
+de: {} wird erstellt
+fr: Création de {}
+es: Creando {}
+
+{}  no duplicates
+nl: {}  niets dubbel
+de: {}  keine Duplikate
+fr: {}  aucun doublon
+es: {}  sin duplicados
+
+same song
+nl: zelfde nummer
+de: derselbe Titel
+fr: même titre
+es: la misma canción
+
+also from {}
+nl: ook van {}
+de: auch von {}
+fr: aussi de {}
+es: también de {}
+
+elsewhere
+nl: ergens anders
+de: woanders
+fr: ailleurs
+es: otro sitio
+
+Remove the duplicates?
+nl: De dubbele nummers verwijderen?
+de: Die Duplikate entfernen?
+fr: Supprimer les doublons ?
+es: ¿Eliminar los duplicados?
+
+Removing duplicates
+nl: Dubbele nummers verwijderen
+de: Duplikate werden entfernt
+fr: Suppression des doublons
+es: Eliminando duplicados
+
+{}  {} removed
+nl: {}  {} verwijderd
+de: {}  {} entfernt
+fr: {}  {} supprimés
+es: {}  {} eliminados
+
+{} will move to the end of the playlist
+nl: {} komt achteraan in de playlist te staan
+de: {} rutscht ans Ende der Playlist
+fr: {} ira à la fin de la playlist
+es: {} pasará al final de la playlist
+
+{} in more than one place, added once
+nl: {} op meer dan één plek, één keer toegevoegd
+de: {} mehrfach vorhanden, einmal hinzugefügt
+fr: {} à plusieurs endroits, ajouté une seule fois
+es: {} en más de un sitio, añadida una vez
+
+Checking {}
+nl: {} controleren
+de: {} wird geprüft
+fr: Vérification de {}
+es: Comprobando {}
+
+{}  all {} can be played
+nl: {}  alle {} zijn af te spelen
+de: {}  alle {} sind abspielbar
+fr: {}  tout est lisible ({})
+es: {}  se puede reproducir todo ({})
+
+Looking for the same songs elsewhere
+nl: Dezelfde nummers ergens anders zoeken
+de: Dieselben Titel werden woanders gesucht
+fr: Recherche des mêmes titres ailleurs
+es: Buscando las mismas canciones en otro sitio
+
+no replacement found
+nl: geen vervanging gevonden
+de: kein Ersatz gefunden
+fr: aucun remplacement trouvé
+es: sin sustituto
+
+Replacements go to the end of the playlist
+nl: Vervangingen komen achteraan in de playlist
+de: Ersatztitel kommen ans Ende der Playlist
+fr: Les remplacements vont à la fin de la playlist
+es: Los sustitutos van al final de la playlist
+
+Replace them?
+nl: Vervangen?
+de: Ersetzen?
+fr: Les remplacer ?
+es: ¿Sustituirlas?
+
+Replacing
+nl: Vervangen
+de: Wird ersetzt
+fr: Remplacement
+es: Sustituyendo
+
+{}  {} replaced
+nl: {}  {} vervangen
+de: {}  {} ersetzt
+fr: {}  {} remplacés
+es: {}  {} sustituidas
+
+{} doesn't let other apps remove songs
+nl: {} laat andere apps geen nummers verwijderen
+de: {} lässt andere Apps keine Titel entfernen
+fr: {} ne laisse pas les autres apps supprimer des titres
+es: {} no deja que otras apps eliminen canciones
+
+this playlist belongs to someone else
+nl: deze playlist is van iemand anders
+de: diese Playlist gehört jemand anderem
+fr: cette playlist appartient à quelqu'un d'autre
+es: esta playlist es de otra persona
+
+Which playlist is it in?
+nl: In welke playlist staat het?
+de: In welcher Playlist ist er?
+fr: Dans quelle playlist est-il ?
+es: ¿En qué playlist está?
+
+Which song is wrong?
+nl: Welk nummer klopt niet?
+de: Welcher Titel ist falsch?
+fr: Quel titre est faux ?
+es: ¿Qué canción está mal?
+
+the least certain ones are on top; type to search
+nl: de minst zekere staan bovenaan; typ om te zoeken
+de: die unsichersten stehen oben; tippen zum Suchen
+fr: les moins sûrs sont en haut ; tape pour chercher
+es: las menos seguras están arriba; escribe para buscar
+
+{} ({}) should be
+nl: {} ({}) moet zijn
+de: {} ({}) sollte sein
+fr: {} ({}) devrait être
+es: {} ({}) debería ser
+
+Search for something else
+nl: Iets anders zoeken
+de: Etwas anderes suchen
+fr: Chercher autre chose
+es: Buscar otra cosa
+
+Paste a link
+nl: Een link plakken
+de: Einen Link einfügen
+fr: Coller un lien
+es: Pegar un enlace
+
+Always leave this song out
+nl: Dit nummer altijd weglaten
+de: Diesen Titel immer auslassen
+fr: Toujours écarter ce titre
+es: Omitir siempre esta canción
+
+Searching {}
+nl: Zoeken op {}
+de: Suche auf {}
+fr: Recherche sur {}
+es: Buscando en {}
+
+Search for:
+nl: Zoeken naar:
+de: Suchen nach:
+fr: Chercher :
+es: Buscar:
+
+artist - title, or just a title
+nl: artiest - titel, of alleen een titel
+de: Künstler - Titel oder nur ein Titel
+fr: artiste - titre, ou juste un titre
+es: artista - título, o solo un título
+
+left out
+nl: weggelaten
+de: ausgelassen
+fr: écarté
+es: omitida
+
+that isn't a link to a song on {}
+nl: dat is geen link naar een nummer op {}
+de: das ist kein Link zu einem Titel auf {}
+fr: ce n'est pas un lien vers un titre sur {}
+es: eso no es un enlace a una canción de {}
+
+Putting it right
+nl: Rechtzetten
+de: Wird korrigiert
+fr: Correction
+es: Corrigiendo
+
+It was that one already
+nl: Dat was het al
+de: Das war er schon
+fr: C'était déjà celui-là
+es: Ya era esa
+
+{} is right from now on
+nl: {} klopt vanaf nu
+de: {} stimmt ab jetzt
+fr: {} est correct à partir de maintenant
+es: {} está bien a partir de ahora
+
+{} will be left out from now on
+nl: {} wordt vanaf nu weggelaten
+de: {} wird ab jetzt ausgelassen
+fr: {} sera écarté à partir de maintenant
+es: {} se omitirá a partir de ahora
+
+{} exists already
+nl: {} bestaat al
+de: {} gibt es schon
+fr: {} existe déjà
+es: {} ya existe
+
+Saved in {}
+nl: Opgeslagen in {}
+de: Gespeichert in {}
+fr: Enregistré dans {}
+es: Guardado en {}
+
+{} saved in {}
+nl: {} opgeslagen in {}
+de: {} gespeichert in {}
+fr: {} enregistrés dans {}
+es: {} guardados en {}
+
+Put it back with `nullconvert restore`, on this service or another one
+nl: Zet het terug met `nullconvert restore`, op deze dienst of een andere
+de: Spiele es mit `nullconvert restore` zurück, auf diesem Dienst oder einem anderen
+fr: Remets-la avec `nullconvert restore`, sur ce service ou un autre
+es: Recupérala con `nullconvert restore`, en este servicio o en otro
+
+A backup of {}, made {}
+nl: Een back-up van {}, {} gemaakt
+de: Ein Backup von {}, {} erstellt
+fr: Une sauvegarde de {}, faite {}
+es: Una copia de seguridad de {}, hecha {}
+
+You don't follow any podcasts there
+nl: Je volgt daar geen podcasts
+de: Du folgst dort keinen Podcasts
+fr: Tu n'y suis aucun podcast
+es: No sigues ningún pódcast ahí
+
+Looking up {} {}
+nl: {} opzoeken {}
+de: {} wird gesucht {}
+fr: Recherche de {} {}
+es: Buscando {} {}
+
+not in the public directory; it may only exist there
+nl: niet in de openbare lijst; misschien bestaat hij alleen daar
+de: nicht im öffentlichen Verzeichnis; vielleicht gibt es ihn nur dort
+fr: absent de l'annuaire public ; il n'existe peut-être que là-bas
+es: no está en el directorio público; puede que solo exista ahí
+
+Open that file in another podcast app to follow them there
+nl: Open dat bestand in een andere podcast-app om ze daar te volgen
+de: Öffne diese Datei in einer anderen Podcast-App, um ihnen dort zu folgen
+fr: Ouvre ce fichier dans une autre app de podcasts pour les suivre là-bas
+es: Abre ese archivo en otra app de pódcasts para seguirlos ahí
+
+Folder to put them in:
+nl: Map om ze in te zetten:
+de: Ordner dafür:
+fr: Dossier où les mettre :
+es: Carpeta donde ponerlas:
+
+Looking for a newer version
+nl: Zoeken naar een nieuwere versie
+de: Suche nach einer neueren Version
+fr: Recherche d'une version plus récente
+es: Buscando una versión más nueva
+
+{} is the newest version
+nl: {} is de nieuwste versie
+de: {} ist die neueste Version
+fr: {} est la version la plus récente
+es: {} es la versión más nueva
+
+{} is out, you have {}. Get it with `nullconvert update`
+nl: {} is uit, jij hebt {}. Haal hem op met `nullconvert update`
+de: {} ist da, du hast {}. Hol sie dir mit `nullconvert update`
+fr: {} est sortie, tu as {}. Installe-la avec `nullconvert update`
+es: Ha salido {}, tienes {}. Consíguela con `nullconvert update`
+
+{} is out, you have {}. Get it with `{}`
+nl: {} is uit, jij hebt {}. Haal hem op met `{}`
+de: {} ist da, du hast {}. Hol sie dir mit `{}`
+fr: {} est sortie, tu as {}. Installe-la avec `{}`
+es: Ha salido {}, tienes {}. Consíguela con `{}`
+
+Downloading {}
+nl: {} downloaden
+de: {} wird heruntergeladen
+fr: Téléchargement de {}
+es: Descargando {}
+
+the download is damaged. Please try again
+nl: de download is beschadigd. Probeer het opnieuw
+de: der Download ist beschädigt. Bitte versuche es noch einmal
+fr: le téléchargement est abîmé. Réessaie
+es: la descarga está dañada. Inténtalo de nuevo
+
+Updated from {} to {}
+nl: Bijgewerkt van {} naar {}
+de: Von {} auf {} aktualisiert
+fr: Mis à jour de {} vers {}
+es: Actualizado de {} a {}
+
+Your logins are saved without encryption, because {}
+nl: Je logins worden onversleuteld bewaard, want: {}
+de: Deine Anmeldungen werden unverschlüsselt gespeichert, Grund: {}
+fr: Tes connexions sont enregistrées sans chiffrement, raison : {}
+es: Tus sesiones se guardan sin cifrar, motivo: {}
+
+Your saved logins can't be read any more, so you have to sign in again
+nl: Je bewaarde logins zijn niet meer te lezen, dus je moet opnieuw inloggen
+de: Deine gespeicherten Anmeldungen sind nicht mehr lesbar, du musst dich neu anmelden
+fr: Tes connexions enregistrées ne sont plus lisibles, tu dois te reconnecter
+es: Tus sesiones guardadas ya no se pueden leer, así que tienes que iniciar sesión otra vez
+
+Playlists
+nl: Playlists
+de: Playlists
+fr: Playlists
+es: Playlists
+
+Playlists with \"{}\"
+nl: Playlists met \"{}\"
+de: Playlists mit \"{}\"
+fr: Playlists avec \"{}\"
+es: Playlists con \"{}\"
+
+Loading…
+nl: Laden…
+de: Lädt…
+fr: Chargement…
+es: Cargando…
+
+Loading your playlists…
+nl: Je playlists laden…
+de: Deine Playlists werden geladen…
+fr: Chargement de tes playlists…
+es: Cargando tus playlists…
+
+You're not signed in to {} yet.
+nl: Je bent nog niet ingelogd bij {}.
+de: Du bist noch nicht bei {} angemeldet.
+fr: Tu n'es pas encore connecté à {}.
+es: Todavía no has iniciado sesión en {}.
+
+{}\n\nPress enter to sign in.
+nl: {}\n\nDruk op enter om in te loggen.
+de: {}\n\nDrücke Enter, um dich anzumelden.
+fr: {}\n\nAppuie sur entrée pour te connecter.
+es: {}\n\nPulsa intro para iniciar sesión.
+
+{}\n\nPress r to try again.
+nl: {}\n\nDruk op r om het opnieuw te proberen.
+de: {}\n\nDrücke r, um es noch einmal zu versuchen.
+fr: {}\n\nAppuie sur r pour réessayer.
+es: {}\n\nPulsa r para volver a intentarlo.
+
+Convert to
+nl: Omzetten naar
+de: Umwandeln nach
+fr: Convertir vers
+es: Convertir a
+
+Press enter to go back
+nl: Druk op enter om terug te gaan
+de: Drücke Enter, um zurückzugehen
+fr: Appuie sur entrée pour revenir
+es: Pulsa intro para volver
+
+esc to stop here
+nl: esc om hier te stoppen
+de: Esc, um hier aufzuhören
+fr: échap pour s'arrêter là
+es: esc para terminar aquí
+
+search:
+nl: zoeken:
+de: Suche:
+fr: chercher :
+es: buscar:
+
+move
+nl: bewegen
+de: bewegen
+fr: bouger
+es: mover
+
+space
+nl: spatie
+de: Leertaste
+fr: espace
+es: espacio
+
+pick
+nl: kiezen
+de: wählen
+fr: choisir
+es: elegir
+
+all
+nl: alles
+de: alle
+fr: tout
+es: todo
+
+search
+nl: zoeken
+de: suchen
+fr: chercher
+es: buscar
+
+songs
+nl: nummers
+de: Titel
+fr: titres
+es: canciones
+
+service
+nl: dienst
+de: Dienst
+fr: service
+es: servicio
+
+reload
+nl: herladen
+de: neu laden
+fr: recharger
+es: recargar
+
+quit
+nl: stoppen
+de: beenden
+fr: quitter
+es: salir
+
+convert
+nl: omzetten
+de: umwandeln
+fr: convertir
+es: convertir
+
+export
+nl: exporteren
+de: exportieren
+fr: exporter
+es: exportar
+
+duplicates
+nl: dubbele
+de: Duplikate
+fr: doublons
+es: duplicados
+
+gone songs
+nl: verdwenen nummers
+de: fehlende Titel
+fr: titres disparus
+es: desaparecidas
+
+sort
+nl: sorteren
+de: sortieren
+fr: trier
+es: ordenar
+
+split
+nl: splitsen
+de: aufteilen
+fr: découper
+es: dividir
+
+merge
+nl: samenvoegen
+de: zusammenführen
+fr: fusionner
+es: unir
+
+several
+nl: meerdere
+de: mehrere
+fr: plusieurs
+es: varios
+
+start
+nl: starten
+de: starten
+fr: lancer
+es: empezar
+
+back
+nl: terug
+de: zurück
+fr: retour
+es: volver
+
+{} on {}: {}
+nl: {} op {}: {}
+de: {} auf {}: {}
+fr: {} sur {} : {}
+es: {} en {}: {}
+
+{}  {} can't be played
+nl: {}  {} niet af te spelen
+de: {}  {} nicht abspielbar
+fr: {}  {} illisibles
+es: {}  {} sin reproducción posible
+
+{} more without a song to show: episodes, videos, or songs that were taken down
+nl: nog {} zonder nummer om te tonen: afleveringen, video's of nummers die offline zijn gehaald
+de: {} weitere ohne Titel zum Anzeigen: Folgen, Videos oder entfernte Titel
+fr: {} de plus sans titre à afficher : épisodes, vidéos ou titres retirés
+es: {} más sin canción que mostrar: episodios, vídeos o canciones retiradas

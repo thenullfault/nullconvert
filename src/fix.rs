@@ -7,6 +7,7 @@ use std::fmt;
 use anyhow::{Context, Result, bail};
 use inquire::{Select, Text};
 
+use crate::lang::tr;
 use crate::files::{track_id, track_link};
 use crate::history::Change;
 use crate::matcher::{core_title, score};
@@ -50,9 +51,9 @@ impl fmt::Display for Choice {
         match self {
             Choice::Song(t) if t.album.is_empty() => write!(f, "{} ({})", t.label(), t.length()),
             Choice::Song(t) => write!(f, "{} ({}) · {}", t.label(), t.length(), t.album),
-            Choice::Search => f.write_str("Search for something else"),
-            Choice::Link => f.write_str("Paste a link"),
-            Choice::Nothing => f.write_str("Always leave this song out"),
+            Choice::Search => f.write_str(tr("Search for something else")),
+            Choice::Link => f.write_str(tr("Paste a link")),
+            Choice::Nothing => f.write_str(tr("Always leave this song out")),
         }
     }
 }
@@ -60,7 +61,7 @@ impl fmt::Display for Choice {
 impl Fix<'_> {
     /// `song` and `with` answer the questions beforehand.
     pub async fn run(&self, playlist: &Playlist, song: Option<&str>, with: Option<&str>) -> Result<()> {
-        let live = Live::spinner(&format!("Reading {}", bold(&playlist.name)));
+        let live = Live::spinner(&t!("Reading {}", bold(&playlist.name)));
         let tracks = self.from.tracks(playlist).await?.tracks;
         let targets = self.targets(playlist);
         let mut there = HashMap::new();
@@ -86,7 +87,7 @@ impl Fix<'_> {
             .map(|t| self.line(t, &there))
             .collect();
         if lines.is_empty() {
-            bail!("there are no songs in {}", playlist.name);
+            bail!("{}", t!("there are no songs in {}", playlist.name));
         }
         lines.sort_by(|a, b| a.rating.total_cmp(&b.rating));
 
@@ -98,23 +99,23 @@ impl Fix<'_> {
                     Some(id) => l.track.id == *id,
                     None => l.track.title.to_lowercase() == wanted || l.track.label().to_lowercase() == wanted,
                 };
-                let at = lines.iter().position(fits).with_context(|| format!("there is no \"{song}\" in {}", playlist.name))?;
+                let at = lines.iter().position(fits).with_context(|| t!("there is no \"{}\" in {}", song, playlist.name))?;
                 lines.swap_remove(at)
             }
-            None if !ui::interactive() => bail!("add --song and --with to do this without a terminal"),
-            None => Select::new("Which song is wrong?", lines)
-                .with_help_message("the least certain ones are on top; type to search")
+            None if !ui::interactive() => bail!("{}", t!("add --song and --with to do this without a terminal")),
+            None => Select::new(tr("Which song is wrong?"), lines)
+                .with_help_message(tr("the least certain ones are on top; type to search"))
                 .with_page_size(14)
                 .prompt()?,
         };
         let new = match with {
             Some("none") => String::new(),
             Some(link) => self.by_link(link)?,
-            None if !ui::interactive() => bail!("add --with and a link, or --with none to leave it out"),
+            None if !ui::interactive() => bail!("{}", t!("add --with and a link, or --with none to leave it out")),
             None => self.pick(&line.track).await?,
         };
         if line.now.as_ref() == Some(&new) {
-            ui::done("It was that one already");
+            ui::done(tr("It was that one already"));
             return Ok(());
         }
         self.apply(&line, &new, &tracks, &open).await
@@ -140,8 +141,8 @@ impl Fix<'_> {
     fn line(&self, track: &Track, there: &HashMap<String, Track>) -> Line {
         let now = self.store.cached(self.from.service(), &track.id, self.to.service()).map(|m| m.id);
         let (label, rating) = match &now {
-            None => ("not found".into(), 0.0),
-            Some(id) if id.is_empty() => ("left out".into(), 1.0),
+            None => (tr("not found").into(), 0.0),
+            Some(id) if id.is_empty() => (tr("left out").into(), 1.0),
             Some(id) => match there.get(id) {
                 Some(t) => (format!("{} ({})", t.label(), t.length()), score(track, t)),
                 // Matched, but not in the playlist any more.
@@ -153,14 +154,14 @@ impl Fix<'_> {
 
     fn by_link(&self, text: &str) -> Result<String> {
         let service = self.to.service();
-        track_id(service, text).with_context(|| format!("that isn't a link to a song on {service}"))
+        track_id(service, text).with_context(|| t!("that isn't a link to a song on {}", service))
     }
 
     async fn pick(&self, track: &Track) -> Result<String> {
         let artist = track.artists.first().map_or("", String::as_str);
         let mut words = (core_title(&track.title), artist.to_string());
         loop {
-            let live = Live::spinner(&format!("Searching {}", self.to.service()));
+            let live = Live::spinner(&t!("Searching {}", self.to.service()));
             let mut found = match &track.isrc {
                 Some(isrc) => self.to.by_isrc(isrc).await?,
                 None => Vec::new(),
@@ -172,18 +173,18 @@ impl Fix<'_> {
             found.truncate(12);
             let mut options: Vec<Choice> = found.into_iter().map(Choice::Song).collect();
             options.extend([Choice::Search, Choice::Link, Choice::Nothing]);
-            let question = format!("{} ({}) should be", track.label(), track.length());
+            let question = t!("{} ({}) should be", track.label(), track.length());
             match Select::new(&question, options).with_page_size(15).prompt()? {
                 Choice::Song(t) => return Ok(t.id),
                 Choice::Nothing => return Ok(String::new()),
                 Choice::Search => {
-                    let typed = Text::new("Search for:").with_help_message("artist - title, or just a title").prompt()?;
+                    let typed = Text::new(tr("Search for:")).with_help_message(tr("artist - title, or just a title")).prompt()?;
                     words = match typed.split_once(" - ") {
                         Some((artist, title)) => (title.trim().into(), artist.trim().into()),
                         None => (typed.trim().to_string(), String::new()),
                     };
                 }
-                Choice::Link => match self.by_link(&Text::new("Link:").prompt()?) {
+                Choice::Link => match self.by_link(&Text::new(tr("Link:")).prompt()?) {
                     Ok(id) => return Ok(id),
                     Err(e) => ui::warn(&format!("{e}")),
                 },
@@ -202,7 +203,7 @@ impl Fix<'_> {
                 .any(|t| self.store.cached(from, &t.id, to).is_some_and(|m| m.id == *old))
         });
         let tools = Tools { on: self.to, store: self.store, dry_run: false, yes: true, public: false };
-        let live = Live::spinner("Putting it right");
+        let live = Live::spinner(tr("Putting it right"));
         let mut stuck = false;
         for (target, inside) in open {
             // The new one goes in first: if that fails, nothing is lost.
@@ -218,7 +219,7 @@ impl Fix<'_> {
                     tools.add(&target.id, &target.name, &ids).await?
                 };
                 if refused > 0 {
-                    bail!("{to} refused that song. Nothing was changed");
+                    bail!("{}", t!("{} refused that song. Nothing was changed", to));
                 }
             }
             if let Some(old) = old.as_ref().filter(|old| !shared && inside.contains(*old)) {
@@ -234,12 +235,12 @@ impl Fix<'_> {
         self.update_syncs(&line.track.id, old.as_deref(), new, open)?;
         drop(live);
         if stuck {
-            ui::warn(&format!("{to} doesn't let other apps remove songs, so take the old one out yourself"));
+            ui::warn(&t!("{} doesn't let other apps remove songs, so take the old one out yourself", to));
         }
         let label = bold(&line.track.label());
         ui::done(&match new.is_empty() {
-            true => format!("{label} will be left out from now on"),
-            false => format!("{label} is right from now on"),
+            true => t!("{} will be left out from now on", label),
+            false => t!("{} is right from now on", label),
         });
         if let Some(link) = track_link(to, new) {
             println!("    {}", dim(&link));

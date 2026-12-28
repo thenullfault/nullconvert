@@ -130,7 +130,7 @@ pub struct Playlist {
 
 impl Playlist {
     pub fn liked() -> Self {
-        Playlist { name: "Liked songs".into(), liked: true, ..Playlist::with_id("liked") }
+        Playlist { name: crate::lang::tr("Liked songs").into(), liked: true, ..Playlist::with_id("liked") }
     }
 
     /// Just enough to ask a service for its tracks.
